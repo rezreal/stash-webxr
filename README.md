@@ -25,8 +25,7 @@ Source, with the source URL
 
     https://rezreal.github.io/stash-webxr/index.yml
 
-then install WebXR from that source. (Published once the GitHub repository
-exists; until then use the manual way.)
+then install WebXR from that source.
 
 **Manually**: copy `webxr.yml`, `webxr.js`, `webxr.css` and the `assets/`
 folder (three.js and the immersive app) into a `webxr` folder in stash's

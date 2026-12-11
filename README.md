@@ -35,6 +35,11 @@ folder (three.js and the immersive app) into a `webxr` folder in stash's
 WebXR on plain-http pages. Then, on the headset, open stash and press **VR**
 in the navbar.
 
+The **VR** button only appears where an immersive VR session can start (a
+headset browser, or a desktop browser with a VR runtime). Ordinary desktop
+browsers don't show it. On a plain-http page it stays, and its dialog
+explains the https requirement.
+
 Build from source: `npm install`, then `npm run check` (type check, tests,
 bundle) or `./build.sh` for the package source in `dist/`. Every push to
 `main` tests, builds and publishes it to GitHub Pages
@@ -49,7 +54,7 @@ bundle) or `./build.sh` for the package source in `dist/`. Every push to
 | back | grip / squeeze |
 | previous / next page | thumbstick up / down (or left / right), one flick per page |
 | panel lost behind you | **Re-centre** in the sidebar |
-| leave | **Exit VR** in the sidebar, or the headset's own system button |
+| leave | **Exit VR** in the sidebar, the headset's own system button, or on the page: the **Exit VR** bar or Escape |
 
 **Play** (or **Resume**, or a marker) ends the VR session, opens the scene
 page and makes the video fullscreen. Use the browser's video player to switch
@@ -63,6 +68,7 @@ takes you back to the panel where you left it (same shelf, filters, page).
 | Fullscreen on play | `video` | `video`: the bare `<video>` element (what headset browsers hand to their native VR player). `player`: stash's whole video.js player (controls and other plugins' overlays stay, but the browser may not offer its VR modes). `none`: open the scene page and play, no fullscreen. |
 | Panel distance (m) | 2.2 | 1.2 – 5 |
 | Scenes per page | 12 | 8, 12 or 16 (4 columns) |
+| Spiral visuals on play | `sbs` | For audio-only scenes showing [Spiral Visualizer](https://github.com/rezreal/stash-spiral-visualizer) 0.4+: Play asks it for its visuals as a fullscreen video, `sbs` or `sbs180`. `off`: always use Fullscreen on play. |
 
 ## Design
 
@@ -105,6 +111,20 @@ Decisions, and why:
   Whether an XR `select` grants it, and whether it survives the session
   ending, differs between browsers. If it is refused, a large **Play
   fullscreen** button appears on the page: one more click.
+- **Spiral Visualizer for audio scenes.** Its spiral is drawn over the
+  player, and a headset's native player only shows the `<video>` itself. So
+  when `window.stashSpiralViz` (version ≥ 2) reports it is showing for the
+  scene, Play calls its `startVr({ stereo })`. That plays its visuals as a
+  fullscreen video in SBS or SBS 180° while the scene's audio keeps playing.
+  If it declines, or its video does not come up (no user activation left), you
+  get the usual fullscreen or the **Play fullscreen** button.
+- **Always a way out.** While a session runs, the page shows an **Exit VR**
+  bar, and Escape or leaving the tab ends the session. These matter on desktop
+  browsers with an emulator or PC VR runtime, where the page stays visible.
+  If no head pose arrives within 6 s, or three frames in a row fail, the
+  session is ended and the page says why. The XR session's own
+  `visibilitychange` is not a reason: on the Pico it goes hidden while the
+  system menu is open.
 - **Where you left off.** The shelf, search, filters and page survive leaving
   VR for a scene, for the life of the tab.
 - **Reference space** `local-floor` when granted (floor at y = 0), else

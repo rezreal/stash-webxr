@@ -7,6 +7,7 @@ import { setHistory } from "../launcher.ts";
 import { parseSettings } from "../settings.ts";
 import { pluginApi, usePluginSettings } from "../ui/pluginApi.ts";
 import { VrDialog } from "./VrDialog.tsx";
+import { navButtonVisible } from "../xr/capabilities.ts";
 
 function HeadsetIcon() {
   return (
@@ -26,11 +27,18 @@ export function VrNavButton() {
   const history = pluginApi().libraries.ReactRouterDOM.useHistory();
   const settings = parseSettings(usePluginSettings());
   const [open, setOpen] = React.useState(false);
+  const [visible, setVisible] = React.useState(false);
   React.useEffect(() => {
     setHistory(history);
   }, [history]);
-  // shown even without navigator.xr: the dialog says why VR is unavailable
-  // (most often stash served over plain http, which hides WebXR)
+  React.useEffect(() => {
+    let alive = true;
+    navButtonVisible({ isSecureContext: window.isSecureContext, xr: navigator.xr, scope: {} }).then((v) => alive && setVisible(v));
+    return () => {
+      alive = false;
+    };
+  }, []);
+  if (!visible) return null;
   return (
     <>
       <button

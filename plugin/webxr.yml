@@ -42,3 +42,11 @@ settings:
       Scenes on one page of the grid: 8, 12 (default) or 16 - larger pages
       mean smaller tiles.
     type: NUMBER
+  spiralVr:
+    displayName: Spiral visuals on play
+    description: >-
+      For audio-only scenes showing Spiral Visualizer (0.4 or newer): Play
+      asks it for its visuals as a fullscreen video your headset player can
+      show in 3D. sbs (default): side by side. sbs180: side-by-side 180
+      degrees. off: always use the Fullscreen on play setting instead.
+    type: STRING

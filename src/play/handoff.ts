@@ -14,8 +14,15 @@
 // unverified on the Pico, so a refusal falls back to a big "Play fullscreen"
 // button on the page - one more click with the browser's pointer.
 //
+// Spiral Visualizer (audio-only scenes): its visuals are drawn over the
+// player, which a headset's native player never shows. When it is installed
+// (window.stashSpiralViz, version >= 2) and showing for this scene,
+// startVr({ stereo }) plays its visuals as a real fullscreen video instead
+// (sbs or sbs180) and keeps the scene's audio playing; false or a refused
+// fullscreen falls back as above.
+//
 // DOM access goes through HandoffEnv, so this is tested with fakes.
-import type { FullscreenMode } from "../settings.ts";
+import type { FullscreenMode, SpiralStereo } from "../settings.ts";
 
 export interface VideoLike {
   currentSrc?: string;
@@ -34,6 +41,13 @@ export interface PlayerLike {
   requestFullscreen?(): Promise<void> | void;
 }
 
+/** window.stashSpiralViz, as much as we use (Spiral Visualizer 0.4+) */
+export interface SpiralLike {
+  version: number;
+  status(): { active: boolean; sceneId: string | null; vr: boolean };
+  startVr(opts?: { stereo?: "off" | "sbs" | "sbs180" }): boolean;
+}
+
 export interface HandoffEnv {
   navigate(path: string): void;
   endSession(): Promise<void>;
@@ -44,9 +58,22 @@ export interface HandoffEnv {
   sleep(ms: number): Promise<void>;
   now(): number;
   log?(...a: unknown[]): void;
+  /** window.stashSpiralViz when installed */
+  spiral?(): SpiralLike | null | undefined;
 }
 
-export type HandoffResult = "fullscreen" | "playing" | "fallback" | "no-player";
+export interface HandoffOptions {
+  mode: FullscreenMode;
+  /** how Spiral Visualizer's VR video is asked for; off = never use it */
+  spiralStereo: SpiralStereo;
+}
+
+/** how long to wait for the spiral to show on the new scene page */
+export const SPIRAL_WAIT_MS = 1500;
+/** how long startVr gets to report its video up */
+export const SPIRAL_VR_MS = 1500;
+
+export type HandoffResult = "fullscreen" | "playing" | "spiral" | "fallback" | "no-player";
 
 /** stash's scene route; autoplay and t are stash's own query parameters */
 export function scenePath(sceneId: string, startSec: number): string {
@@ -90,7 +117,45 @@ async function play(video: VideoLike, player: PlayerLike | null): Promise<void> 
   else await video.play?.();
 }
 
-export async function handOff(env: HandoffEnv, sceneId: string, startSec: number, mode: FullscreenMode): Promise<HandoffResult> {
+function spiralFor(env: HandoffEnv, sceneId: string): SpiralLike | null {
+  try {
+    const sp = env.spiral?.();
+    if (!sp || typeof sp.version !== "number" || sp.version < 2 || typeof sp.startVr !== "function") return null;
+    const st = sp.status();
+    return st.active && (st.sceneId === null || st.sceneId === sceneId) ? sp : null;
+  } catch {
+    return null;
+  }
+}
+
+/** spiral's VR video: "spiral" when up, "fallback" when it needs a click, null when not used */
+async function trySpiral(env: HandoffEnv, sceneId: string, stereo: SpiralStereo, video: VideoLike): Promise<HandoffResult | null> {
+  if (stereo === "off" || !env.spiral?.()) return null;
+  const sp = await waitFor(env, () => spiralFor(env, sceneId), SPIRAL_WAIT_MS);
+  if (!sp) return null;
+  const log = env.log ?? (() => undefined);
+  try {
+    await play(video, env.findPlayer());
+  } catch (err) {
+    log("[webxr] play() failed", err);
+  }
+  let started = false;
+  try {
+    started = sp.startVr({ stereo });
+  } catch (err) {
+    log("[webxr] spiral startVr failed", err);
+  }
+  if (!started) return null;
+  if (await waitFor(env, () => (sp.status().vr ? true : null), SPIRAL_VR_MS)) return "spiral";
+  // started but its fullscreen was refused (no user activation left): a click retries
+  env.showPlayButton(async () => {
+    if (!sp.startVr({ stereo })) throw new Error("spiral visuals are not showing");
+  });
+  return "fallback";
+}
+
+export async function handOff(env: HandoffEnv, sceneId: string, startSec: number, opts: HandoffOptions): Promise<HandoffResult> {
+  const mode = opts.mode;
   const log = env.log ?? (() => undefined);
   env.navigate(scenePath(sceneId, startSec));
   await withTimeout(env.endSession(), 3000, env);
@@ -105,6 +170,9 @@ export async function handOff(env: HandoffEnv, sceneId: string, startSec: number
     log("[webxr] no scene player appeared");
     return "no-player";
   }
+
+  const spiral = await trySpiral(env, sceneId, opts.spiralStereo, video);
+  if (spiral) return spiral;
 
   const go = async (): Promise<void> => {
     const player = env.findPlayer();

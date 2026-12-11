@@ -16,6 +16,7 @@ import { factsRows, sessionFacts, type CapabilityRow, type SessionFacts } from "
 import { PANEL_H, PANEL_W, defaultPlacement, placeInFront, screenOf, type Placement } from "./placement.ts";
 import { createWorld } from "./world.ts";
 import { pageStep, type StickState } from "./stick.ts";
+import { firstPoseWatchdog } from "./escape.ts";
 
 /** where the grid was left, so re-entering VR after a scene comes back to it */
 let lastQuery: SceneQuery | undefined;
@@ -190,12 +191,33 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
   // --- loop ---------------------------------------------------------------
   const hovered = new Set<Widget>();
   let lastT = 0;
+  const fail = (message: string) => {
+    if (ending) return;
+    console.error(`[webxr] ${message}`);
+    o.onFail(message);
+    void endSession();
+  };
+  const watchdog = firstPoseWatchdog(globalThis, () =>
+    fail("The headset showed no picture: no head pose arrived within a few seconds, so VR was closed."),
+  );
+  let errors = 0;
   const loop = (t: number, frame?: XRFrame) => {
+    try {
+      frameStep(t, frame);
+      errors = 0;
+    } catch (err) {
+      // one bad frame can be a glitch; several in a row is a broken app: get the user out
+      console.error("[webxr] frame failed", err);
+      if (++errors >= 3) fail(`VR stopped after an error: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+  const frameStep = (t: number, frame?: XRFrame) => {
     if (!frame) return;
     if (lastT) frameMs = frameMs ? frameMs * 0.95 + (t - lastT) * 0.05 : t - lastT;
     lastT = t;
     const pose = frame.getViewerPose(refSpace);
     if (pose) {
+      watchdog.posed();
       lastPose = pose;
       if (!placedFromPose) {
         placedFromPose = true;
@@ -249,6 +271,7 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
   const onInputs = () => updateFacts();
   session.addEventListener("inputsourceschange", onInputs);
   const teardown = () => {
+    watchdog.cancel();
     session.removeEventListener("inputsourceschange", onInputs);
     lastQuery = ui.state.query;
     ui.dispose();

@@ -186,3 +186,42 @@ p.webxr-muted {
   color: #fff;
   font-weight: 600;
 }
+
+.webxr-invr-bar,
+.webxr-notice {
+  --wx-text: #f5f8fa;
+  --wx-panel: #202b33;
+  --wx-border: rgba(138, 155, 168, 0.25);
+  --wx-accent: #2b95d6;
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1080;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  max-width: calc(100% - 2rem);
+  padding: 0.6rem 0.8rem 0.6rem 1.2rem;
+  color: var(--wx-text);
+  background: var(--wx-panel);
+  border: 1px solid var(--wx-border);
+  border-radius: 0.5rem;
+  box-shadow: 0 0.5rem 1.5rem rgba(0, 0, 0, 0.5);
+}
+.webxr-invr-bar {
+  top: 1rem;
+}
+.webxr-notice {
+  bottom: 1rem;
+}
+.webxr-invr-bar button,
+.webxr-notice button {
+  font-size: 1.1rem;
+  font-weight: 600;
+  padding: 0.5rem 1.1rem;
+  color: #fff;
+  background: var(--wx-accent);
+  border: 0;
+  border-radius: 0.35rem;
+  cursor: pointer;
+}

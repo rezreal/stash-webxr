@@ -75,6 +75,23 @@ export async function probeCapabilities(env: CapabilityEnv): Promise<Probe> {
   return { rows, canEnter: true };
 }
 
+/**
+ * Whether the navbar offers VR at all: only where an immersive VR session
+ * can start (a headset browser, or a desktop browser with a headset
+ * runtime), so ordinary desktop browsers never see it. The one exception is
+ * a plain-http page, where browsers hide WebXR entirely: there the button
+ * stays, and the dialog explains that stash needs https (Enter VR disabled).
+ */
+export async function navButtonVisible(env: CapabilityEnv): Promise<boolean> {
+  if (!env.isSecureContext) return true;
+  if (!env.xr || typeof env.xr.isSessionSupported !== "function") return false;
+  try {
+    return (await env.xr.isSessionSupported("immersive-vr")) === true;
+  } catch {
+    return false;
+  }
+}
+
 /** facts about one running session, as remembered for the readout */
 export interface SessionFacts {
   at: string;

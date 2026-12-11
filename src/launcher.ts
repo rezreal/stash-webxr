@@ -3,8 +3,9 @@
 // (normally preloaded when the dialog opened), starts the app, and wires
 // Play to the hand-off. One session at a time.
 import type { StashXRControl } from "./contract.ts";
-import { handOff, type HandoffEnv, type PlayerLike, type VideoLike } from "./play/handoff.ts";
-import { clearOverlays, offerBackToVR, showPlayButton } from "./play/overlay.ts";
+import { handOff, type HandoffEnv, type PlayerLike, type SpiralLike, type VideoLike } from "./play/handoff.ts";
+import { clearOverlays, offerBackToVR, showInVrBar, showNotice, showPlayButton } from "./play/overlay.ts";
+import { installPageExits } from "./xr/escape.ts";
 import type { WebXRSettings } from "./settings.ts";
 import { stashSceneSource } from "./stash/scenes.ts";
 import { stashUrl } from "./stash/url.ts";
@@ -76,6 +77,7 @@ function handoffEnv(app: RunningApp): HandoffEnv {
     sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
     now: () => Date.now(),
     log: (...a) => console.warn(...a),
+    spiral: () => (window as unknown as { stashSpiralViz?: SpiralLike }).stashSpiralViz,
   };
 }
 
@@ -89,8 +91,19 @@ export async function enterVR(settings: WebXRSettings, probeRows: CapabilityRow[
   last = { settings, probeRows };
   clearOverlays();
   let session: XRSession | undefined;
+  let cleanupExits: (() => void) | undefined;
   try {
     session = await xr.requestSession("immersive-vr", { optionalFeatures: [...OPTIONAL_FEATURES] });
+    // ways out exist from the first moment, before anything can go wrong
+    const s = session;
+    const endNow = () => void s.end().catch(() => undefined);
+    const removeBar = showInVrBar(endNow);
+    const removeKeys = installPageExits(document, endNow);
+    cleanupExits = () => {
+      removeBar();
+      removeKeys();
+    };
+    s.addEventListener("end", () => cleanupExits?.(), { once: true });
     const chunk = await loadChunk();
     let appRef: RunningApp | null = null;
     const app = await chunk.startApp({
@@ -100,9 +113,10 @@ export async function enterVR(settings: WebXRSettings, probeRows: CapabilityRow[
       source: stashSceneSource(),
       probeRows,
       onFacts: (f) => saveFacts(globalThis.localStorage, f),
+      onFail: (message) => showNotice(message),
       onPlay: (sceneId, startSec) => {
         if (!appRef) return;
-        void handOff(handoffEnv(appRef), sceneId, startSec, settings.fullscreen)
+        void handOff(handoffEnv(appRef), sceneId, startSec, { mode: settings.fullscreen, spiralStereo: settings.spiralVr })
           .then((result) => {
             if (result !== "no-player") offerBackToVR(reenter);
           })
@@ -116,6 +130,7 @@ export async function enterVR(settings: WebXRSettings, probeRows: CapabilityRow[
       changed();
     });
   } catch (err) {
+    cleanupExits?.();
     if (session) await session.end().catch(() => undefined);
     throw err;
   } finally {

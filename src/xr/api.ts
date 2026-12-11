@@ -21,6 +21,8 @@ export interface StartOptions {
   onPlay(sceneId: string, startSec: number): void;
   /** facts about the running session, whenever they change (for the readout) */
   onFacts(facts: SessionFacts): void;
+  /** the app gave up (no viewer pose in time, a render error); the session is being ended */
+  onFail(message: string): void;
 }
 
 export interface RunningApp {

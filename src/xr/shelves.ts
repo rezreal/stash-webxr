@@ -414,13 +414,15 @@ export class Shelves {
     const k = easeInOut(this.heroState === "out" ? this.heroT : 1 - this.heroT);
     const s = this.slots[this.heroSlot]!;
     const from = onCircle(s.yaw, SHELF_R - 0.01);
-    const to = onCircle(HERO_YAW, HERO_DIST);
+    // the hero floats at the same spot and size whatever the shelves' scale (AR pulls them closer)
+    const g = this.group.scale.x || 1;
+    const to = onCircle(HERO_YAW, HERO_DIST / g);
     const mesh = this.hero.mesh;
-    mesh.position.set(from.x + (to.x - from.x) * k, s.dy + (HERO_DY - s.dy) * k + Math.sin(k * Math.PI) * 0.12, from.z + (to.z - from.z) * k);
+    mesh.position.set(from.x + (to.x - from.x) * k, s.dy + (HERO_DY / g - s.dy) * k + Math.sin(k * Math.PI) * 0.12, from.z + (to.z - from.z) * k);
     // shortest turn between the two yaws
     const dYaw = Math.atan2(Math.sin(HERO_YAW - s.yaw), Math.cos(HERO_YAW - s.yaw));
     mesh.rotation.set(0, s.yaw + dYaw * k, 0);
-    mesh.scale.setScalar((CARD_W + (HERO_W - CARD_W) * k) / HERO_W);
+    mesh.scale.setScalar((CARD_W + (HERO_W / g - CARD_W) * k) / HERO_W);
     if (this.heroState === "back" && this.heroT >= 1) {
       this.heroState = "none";
       this.heroSlot = -1;

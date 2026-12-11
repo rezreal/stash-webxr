@@ -8,8 +8,9 @@ description: >-
   details with markers, pointed at with the controller ray or a hand pinch. Play leaves VR
   and starts the scene in stash's own player, fullscreen, where the browser's
   native VR video player (SBS / 180 degrees) takes over. "VR" in the navbar.
+  Also in AR (passthrough) where the headset browser supports it.
   Other plugins can follow the session through window.stashXR.
-version: 0.3.2
+version: 0.4.0
 url: https://github.com/rezreal/stash-webxr
 
 ui:

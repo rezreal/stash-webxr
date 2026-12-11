@@ -48,8 +48,10 @@ async function supported(xr: XRLike, mode: string): Promise<string> {
 
 export interface Probe {
   rows: CapabilityRow[];
-  /** whether Enter VR can work at all; reason when not */
+  /** whether Enter VR can work at all; reason when neither VR nor AR can */
   canEnter: boolean;
+  /** whether Enter AR (passthrough) can work */
+  canEnterAR: boolean;
   reason?: string;
 }
 
@@ -58,10 +60,11 @@ export async function probeCapabilities(env: CapabilityEnv): Promise<Probe> {
   rows.push({ label: "Secure context (https or localhost)", value: env.isSecureContext ? "yes" : "no", ok: !!env.isSecureContext });
   rows.push({ label: "navigator.xr", value: env.xr ? "present" : "missing", ok: !!env.xr });
   let vr = "no";
+  let ar = "no";
   if (env.xr) {
     vr = await supported(env.xr, "immersive-vr");
     rows.push({ label: "immersive-vr", value: vr, ok: vr === "yes" });
-    const ar = await supported(env.xr, "immersive-ar");
+    ar = await supported(env.xr, "immersive-ar");
     rows.push({ label: "immersive-ar", value: ar });
   }
   for (const [name, label] of API_NAMES) {
@@ -69,15 +72,16 @@ export async function probeCapabilities(env: CapabilityEnv): Promise<Probe> {
     rows.push({ label, value: present ? "exposed" : "not exposed" });
   }
   if (env.userAgent) rows.push({ label: "User agent", value: env.userAgent });
-  if (!env.isSecureContext) return { rows, canEnter: false, reason: "WebXR needs stash over https (or localhost)." };
-  if (!env.xr) return { rows, canEnter: false, reason: "This browser has no WebXR (navigator.xr)." };
-  if (vr === "no") return { rows, canEnter: false, reason: "This browser reports no immersive VR support." };
-  return { rows, canEnter: true };
+  if (!env.isSecureContext) return { rows, canEnter: false, canEnterAR: false, reason: "WebXR needs stash over https (or localhost)." };
+  if (!env.xr) return { rows, canEnter: false, canEnterAR: false, reason: "This browser has no WebXR (navigator.xr)." };
+  const canEnterAR = ar === "yes";
+  if (vr === "no") return { rows, canEnter: false, canEnterAR, reason: canEnterAR ? undefined : "This browser reports no immersive VR support." };
+  return { rows, canEnter: true, canEnterAR };
 }
 
 /**
- * Whether the navbar offers VR at all: only where an immersive VR session
- * can start (a headset browser, or a desktop browser with a headset
+ * Whether the navbar offers VR at all: only where an immersive VR or AR
+ * session can start (a headset browser, or a desktop browser with a headset
  * runtime), so ordinary desktop browsers never see it. The one exception is
  * a plain-http page, where browsers hide WebXR entirely: there the button
  * stays, and the dialog explains that stash needs https (Enter VR disabled).
@@ -85,11 +89,14 @@ export async function probeCapabilities(env: CapabilityEnv): Promise<Probe> {
 export async function navButtonVisible(env: CapabilityEnv): Promise<boolean> {
   if (!env.isSecureContext) return true;
   if (!env.xr || typeof env.xr.isSessionSupported !== "function") return false;
-  try {
-    return (await env.xr.isSessionSupported("immersive-vr")) === true;
-  } catch {
-    return false;
+  for (const mode of ["immersive-vr", "immersive-ar"]) {
+    try {
+      if ((await env.xr.isSessionSupported(mode)) === true) return true;
+    } catch {
+      // try the next mode
+    }
   }
+  return false;
 }
 
 /** facts about one running session, as remembered for the readout */

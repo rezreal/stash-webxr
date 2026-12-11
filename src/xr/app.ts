@@ -25,6 +25,9 @@ import { shelfLabel, type ListPage, type Loadable } from "../vrui/layout.ts";
 import { pageStep, type StickState } from "./stick.ts";
 import { firstPoseWatchdog } from "./escape.ts";
 
+/** shelves at 3 m * this in AR */
+const AR_SHELF_SCALE = 0.6;
+
 /** where the library was left, so re-entering VR after a scene comes back to it */
 let lastQuery: SceneQuery | undefined;
 
@@ -55,9 +58,13 @@ function listValue(l: Loadable<ListPage>): ListPage | undefined {
 
 export async function startApp(o: StartOptions): Promise<RunningApp> {
   const { session, control } = o;
+  // AR: the headset's passthrough shows through wherever nothing is drawn
+  const blend = session.environmentBlendMode;
+  const passthrough = o.mode === "immersive-ar" || (blend !== undefined && blend !== "opaque");
   const refType = await pickReferenceSpace(session);
 
-  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: "high-performance" });
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: passthrough, powerPreference: "high-performance" });
+  if (passthrough) renderer.setClearColor(0x000000, 0);
   renderer.xr.enabled = true;
   renderer.xr.setReferenceSpaceType(refType);
   renderer.xr.setFoveation(0.3);
@@ -71,7 +78,7 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
   const floorY = refType === "local-floor" ? 0 : -1.5;
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color("#e8edf0");
+  scene.background = passthrough ? null : new THREE.Color("#e8edf0");
   const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 200);
   scene.add(camera);
 
@@ -80,10 +87,13 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
   const eyes = new THREE.Group();
   rigGroup.add(eyes);
   scene.add(rigGroup);
-  const world = createWorld();
+  const world = createWorld({ passthrough });
   rigGroup.add(world.group);
   const shelves = new Shelves(renderer.capabilities.getMaxAnisotropy());
   eyes.add(shelves.group);
+  // in a real room 3 m shelves would stand in or behind the walls: scaled about
+  // the eyes, they come to 1.8 m and look exactly as large as in VR
+  if (passthrough) shelves.group.scale.setScalar(AR_SHELF_SCALE);
 
   // --- panel -------------------------------------------------------------
   const canvas = document.createElement("canvas");

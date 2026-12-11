@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { factsRows, loadFacts, probeCapabilities, rowsText, saveFacts, sessionFacts } from "../src/xr/capabilities.ts";
+import { factsRows, loadFacts, navButtonVisible, probeCapabilities, rowsText, saveFacts, sessionFacts } from "../src/xr/capabilities.ts";
 
 function memoryStorage() {
   const m = new Map<string, string>();
@@ -38,6 +38,29 @@ describe("capabilities probe", () => {
     });
     assert.equal(err.canEnter, true, "an erroring check does not block trying");
     assert.match(rowsText(err.rows), /immersive-vr: error: denied/);
+  });
+});
+
+describe("AR (passthrough)", () => {
+  const both = { isSessionSupported: async (m: string) => m === "immersive-vr" || m === "immersive-ar" };
+  const arOnly = { isSessionSupported: async (m: string) => m === "immersive-ar" };
+  it("offers Enter AR next to Enter VR where immersive-ar is supported", async () => {
+    const p = await probeCapabilities({ isSecureContext: true, xr: both, scope: {} });
+    assert.deepEqual([p.canEnter, p.canEnterAR, p.reason], [true, true, undefined]);
+    const vrOnly = await probeCapabilities({ isSecureContext: true, xr: { isSessionSupported: async (m) => m === "immersive-vr" }, scope: {} });
+    assert.equal(vrOnly.canEnterAR, false);
+  });
+
+  it("an AR-only browser gets Enter AR and no complaint", async () => {
+    const p = await probeCapabilities({ isSecureContext: true, xr: arOnly, scope: {} });
+    assert.deepEqual([p.canEnter, p.canEnterAR, p.reason], [false, true, undefined]);
+    assert.equal(await navButtonVisible({ isSecureContext: true, xr: arOnly, scope: {} }), true);
+    assert.equal(await navButtonVisible({ isSecureContext: true, xr: { isSessionSupported: async () => false }, scope: {} }), false);
+  });
+
+  it("never on an insecure page", async () => {
+    const p = await probeCapabilities({ isSecureContext: false, xr: both, scope: {} });
+    assert.equal(p.canEnterAR, false);
   });
 });
 

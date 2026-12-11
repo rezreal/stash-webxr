@@ -86,6 +86,16 @@
   border-radius: 0.4rem;
   cursor: pointer;
 }
+.webxr-enter-row {
+  display: flex;
+  gap: 0.75rem;
+}
+.webxr-enter-row .webxr-enter {
+  flex: 1;
+}
+.webxr-enter-ar {
+  background: #0b9cc2;
+}
 .webxr-enter:disabled {
   opacity: 0.5;
   cursor: default;

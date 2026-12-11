@@ -6,6 +6,7 @@
 // on a standalone headset's GPU, no shadows.
 //
 // Rig-local: the group sits at floor height; the viewer stands at its origin.
+// In passthrough (AR) only the lights stay: the real room is the hall.
 import * as THREE from "three";
 
 export const ROOM_R = 4.2;
@@ -57,7 +58,7 @@ function dashTexture(): THREE.CanvasTexture {
   return t;
 }
 
-export function createWorld(): World {
+export function createWorld(opts: { passthrough?: boolean } = {}): World {
   const group = new THREE.Group();
   const disposables: { dispose(): void }[] = [];
   const keep = <T extends { dispose(): void }>(d: T): T => (disposables.push(d), d);
@@ -138,6 +139,8 @@ export function createWorld(): World {
   dashes.rotation.x = -Math.PI / 2;
   dashes.position.y = 0.005;
   group.add(dashes);
+
+  if (opts.passthrough) for (const c of group.children) if (!(c instanceof THREE.Light)) c.visible = false;
 
   return {
     group,

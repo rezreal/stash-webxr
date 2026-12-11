@@ -10,7 +10,7 @@ import type { WebXRSettings } from "./settings.ts";
 import { stashSceneSource } from "./stash/scenes.ts";
 import { stashUrl } from "./stash/url.ts";
 import { pluginApi, type History } from "./ui/pluginApi.ts";
-import type { RunningApp } from "./xr/api.ts";
+import type { RunningApp, XRMode } from "./xr/api.ts";
 import { OPTIONAL_FEATURES, saveFacts, type CapabilityRow } from "./xr/capabilities.ts";
 import { loadChunk } from "./xr/loader.ts";
 
@@ -20,7 +20,7 @@ let control: StashXRControl | null = null;
 let history: History | null = null;
 let running: RunningApp | null = null;
 let starting = false;
-let last: { settings: WebXRSettings; probeRows: CapabilityRow[] } | null = null;
+let last: { settings: WebXRSettings; probeRows: CapabilityRow[]; mode: XRMode } | null = null;
 const listeners = new Set<() => void>();
 
 export function setControl(c: StashXRControl): void {
@@ -81,19 +81,19 @@ function handoffEnv(app: RunningApp): HandoffEnv {
   };
 }
 
-export async function enterVR(settings: WebXRSettings, probeRows: CapabilityRow[]): Promise<void> {
+export async function enterVR(settings: WebXRSettings, probeRows: CapabilityRow[], mode: XRMode = "immersive-vr"): Promise<void> {
   if (running || starting) return;
   if (!control) throw new Error("webxr: not initialised");
   const xr = navigator.xr;
   if (!xr) throw new Error("This browser has no WebXR (navigator.xr).");
   starting = true;
   changed();
-  last = { settings, probeRows };
+  last = { settings, probeRows, mode };
   clearOverlays();
   let session: XRSession | undefined;
   let cleanupExits: (() => void) | undefined;
   try {
-    session = await xr.requestSession("immersive-vr", { optionalFeatures: [...OPTIONAL_FEATURES] });
+    session = await xr.requestSession(mode, { optionalFeatures: [...OPTIONAL_FEATURES] });
     // ways out exist from the first moment, before anything can go wrong
     const s = session;
     const endNow = () => void s.end().catch(() => undefined);
@@ -108,6 +108,7 @@ export async function enterVR(settings: WebXRSettings, probeRows: CapabilityRow[
     let appRef: RunningApp | null = null;
     const app = await chunk.startApp({
       session,
+      mode,
       settings,
       control,
       source: stashSceneSource(),
@@ -142,7 +143,7 @@ export async function enterVR(settings: WebXRSettings, probeRows: CapabilityRow[
 /** "Back to VR" after a scene: same settings as last time */
 function reenter(): void {
   if (!last) return;
-  enterVR(last.settings, last.probeRows).catch((err) => {
+  enterVR(last.settings, last.probeRows, last.mode).catch((err) => {
     console.error("[webxr] could not re-enter VR", err);
     alert(`Could not enter VR: ${err instanceof Error ? err.message : String(err)}`);
   });

@@ -41,10 +41,18 @@ folder (three.js and the immersive app) into a `webxr` folder in stash's
 WebXR on plain-http pages. Then, on the headset, open stash and press **VR**
 in the navbar.
 
-The **VR** button only appears where an immersive VR session can start (a
-headset browser, or a desktop browser with a VR runtime). Ordinary desktop
+The **VR** button only appears where an immersive VR or AR session can
+start (a headset browser, or a desktop browser with a VR runtime). Ordinary desktop
 browsers don't show it. On a plain-http page it stays, and its dialog
 explains the https requirement.
+
+**AR (passthrough).** Where the browser supports `immersive-ar`, the dialog
+also offers **Enter AR**. You get the same shelves, previews and console,
+but in your own room: no white hall, and the shelves stand at 1.8 m instead
+of 3 m so they fit inside real walls. They are scaled about your eyes, so
+they look exactly as large as in VR. Everything else (pointing, paging, Play,
+Back to VR, `window.stashXR`) works the same. Back to VR returns to AR if
+that is where you came from.
 
 Build from source: `npm install`, then `npm run check` (type check, tests,
 bundle) or `./build.sh` for the package source in `dist/`. Every push to
@@ -84,6 +92,11 @@ Decisions, and why:
   console menu switches between the library, Continue watching and Recently
   played, and search and filters narrow whichever is shown. A list shorter
   than a row stands in the middle.
+- **AR is the same room without the hall.** An `immersive-ar` session (or
+  any session whose `environmentBlendMode` isn't `opaque`) renders on a
+  transparent canvas with only the lights of the hall kept, and scales the
+  shelves to 60 % about the eyes. The picked cover and the console keep
+  their VR distance and size.
 - **Previews on hover.** Pointing at a cover for a moment plays stash's
   preview clip on it, like stash's scene wall. One video for the whole
   room; sound follows stash's *sound on preview* setting (muted if the
@@ -239,6 +252,8 @@ rendering the room and console with an ordinary camera). Not yet confirmed on th
 - console legibility at 1.2 m wide and 1 m away, cover legibility at 3 m,
   and frame rate with the room (one instanced draw for 72 covers; atlas
   uploads at most 4 per second),
+- whether the Pico browser offers `immersive-ar` with passthrough (the
+  readout shows it), and how the room reads over the real one,
 - preview clips on a video texture in the Pico browser, and whether it
   allows preview sound inside the session.
 

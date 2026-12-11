@@ -62,9 +62,9 @@ export function VrDialog({ settings, onClose }: { settings: WebXRSettings; onClo
   }, []);
 
   const busy = vrActive();
-  const enter = () => {
+  const enter = (mode: "immersive-vr" | "immersive-ar") => {
     setError(null);
-    enterVR(settings, probe?.rows ?? [])
+    enterVR(settings, probe?.rows ?? [], mode)
       .then(onClose)
       .catch((err) => setError(err instanceof Error ? err.message : String(err)));
   };
@@ -95,17 +95,33 @@ export function VrDialog({ settings, onClose }: { settings: WebXRSettings; onClo
           </button>
         </div>
 
-        <button type="button" className="webxr-enter" disabled={!probe?.canEnter || busy} onClick={enter}>
-          {busy ? "In VR…" : "Enter VR"}
-        </button>
-        {probe && !probe.canEnter && <p className="webxr-bad">{probe.reason}</p>}
+        <div className="webxr-enter-row">
+          {(!probe?.canEnterAR || probe.canEnter) && (
+            <button type="button" className="webxr-enter" disabled={!probe?.canEnter || busy} onClick={() => enter("immersive-vr")}>
+              {busy ? "In VR…" : "Enter VR"}
+            </button>
+          )}
+          {probe?.canEnterAR && (
+            <button
+              type="button"
+              className="webxr-enter webxr-enter-ar"
+              disabled={busy}
+              title="Passthrough: the shelves and console in your own room"
+              onClick={() => enter("immersive-ar")}
+            >
+              {busy ? "In AR…" : "Enter AR"}
+            </button>
+          )}
+        </div>
+        {probe && probe.reason && <p className="webxr-bad">{probe.reason}</p>}
         {!probe && <p className="webxr-muted">Checking what this browser supports…</p>}
         {error && <p className="webxr-bad">{error}</p>}
 
         <ul className="webxr-help">
           <li>Point with the controller ray or your hand; trigger or pinch clicks.</li>
           <li>Grip (squeeze) goes back. Thumbstick up / down turns pages.</li>
-          <li>Re-centre puts the panel in front of you again.</li>
+          <li>Re-centre turns the room to where you are looking.</li>
+          {probe?.canEnterAR && <li>Enter AR shows the shelves and console in your own room (passthrough), a little closer.</li>}
           <li>
             Play leaves VR and opens the scene fullscreen; switch to side-by-side or 180° in the headset browser's
             video player. "Back to VR" on the page returns to where you were.

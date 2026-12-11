@@ -6,8 +6,12 @@ import type { WebXRSettings } from "../settings.ts";
 import type { SceneSource } from "../stash/scenes.ts";
 import type { CapabilityRow, SessionFacts } from "./capabilities.ts";
 
+export type XRMode = "immersive-vr" | "immersive-ar";
+
 export interface StartOptions {
   session: XRSession;
+  /** what was requested; AR = passthrough: no hall, shelves closer */
+  mode: XRMode;
   settings: WebXRSettings;
   control: StashXRControl;
   source: SceneSource;

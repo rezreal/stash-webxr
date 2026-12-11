@@ -11,13 +11,13 @@ export interface WebXRSettings {
   spiralVr: SpiralStereo;
 }
 
-export const DEFAULT_SETTINGS: WebXRSettings = { fullscreen: "video", spiralVr: "sbs" };
+export const DEFAULT_SETTINGS: WebXRSettings = { fullscreen: "video", spiralVr: "sbs180" };
 
 export function parseSettings(raw: Record<string, unknown> | undefined | null): WebXRSettings {
   const r = raw ?? {};
   const fs = typeof r.fullscreen === "string" ? r.fullscreen.trim().toLowerCase() : "";
   const fullscreen: FullscreenMode = fs === "player" || fs === "none" ? fs : "video";
   const sv = typeof r.spiralVr === "string" ? r.spiralVr.trim().toLowerCase() : "";
-  const spiralVr: SpiralStereo = sv === "sbs180" || sv === "off" ? sv : "sbs";
+  const spiralVr: SpiralStereo = sv === "sbs" || sv === "off" ? sv : "sbs180";
   return { fullscreen, spiralVr };
 }

@@ -71,7 +71,7 @@ takes you back to the room where you left it (same search, filters, page).
 | Setting | Default | |
 |---|---|---|
 | Fullscreen on play | `video` | `video`: the bare `<video>` element (what headset browsers hand to their native VR player). `player`: stash's whole video.js player (controls and other plugins' overlays stay, but the browser may not offer its VR modes). `none`: open the scene page and play, no fullscreen. |
-| Spiral visuals on play | `sbs` | For audio-only scenes showing [Spiral Visualizer](https://github.com/rezreal/stash-spiral-visualizer) 0.4+: Play asks it for its visuals as a fullscreen video, `sbs` or `sbs180`. `off`: always use Fullscreen on play. |
+| Spiral visuals on play | `sbs180` | For audio-only scenes showing [Spiral Visualizer](https://github.com/rezreal/stash-spiral-visualizer) 0.4+: Play asks it for its visuals as a fullscreen video: `sbs180` fills your view, `sbs` is a smaller flat floating screen. `off`: always use Fullscreen on play. |
 
 ## Design
 

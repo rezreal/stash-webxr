@@ -8,8 +8,8 @@ describe("settings", () => {
     assert.deepEqual(parseSettings({}), DEFAULT_SETTINGS);
   });
   it("parses, falling back to defaults", () => {
-    assert.deepEqual(parseSettings({ fullscreen: " Player " }), { fullscreen: "player", spiralVr: "sbs" });
-    assert.deepEqual(parseSettings({ fullscreen: "none", spiralVr: "SBS180" }), { fullscreen: "none", spiralVr: "sbs180" });
+    assert.deepEqual(parseSettings({ fullscreen: " Player " }), { fullscreen: "player", spiralVr: "sbs180" });
+    assert.deepEqual(parseSettings({ fullscreen: "none", spiralVr: " SBS " }), { fullscreen: "none", spiralVr: "sbs" });
     assert.deepEqual(parseSettings({ fullscreen: "bogus", spiralVr: 3 }), DEFAULT_SETTINGS);
     assert.equal(parseSettings({ spiralVr: "off" }).spiralVr, "off");
   });

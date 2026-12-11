@@ -34,7 +34,7 @@
 .webxr-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 1060;
+  z-index: 2147483560;
   background: rgba(0, 0, 0, 0.6);
   display: flex;
   align-items: flex-start;
@@ -142,7 +142,7 @@ p.webxr-muted {
 .webxr-play-overlay {
   position: fixed;
   inset: 0;
-  z-index: 1070;
+  z-index: 2147483570;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -165,7 +165,7 @@ p.webxr-muted {
   position: fixed;
   right: 1rem;
   bottom: 1rem;
-  z-index: 1065;
+  z-index: 2147483565;
   display: flex;
   gap: 0.25rem;
   background: var(--wx-panel);
@@ -196,7 +196,7 @@ p.webxr-muted {
   position: fixed;
   left: 50%;
   transform: translateX(-50%);
-  z-index: 1080;
+  z-index: 2147483580;
   display: flex;
   align-items: center;
   gap: 1rem;

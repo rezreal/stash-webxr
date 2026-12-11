@@ -12,6 +12,11 @@ export interface StartOptions {
   session: XRSession;
   /** what was requested; AR = passthrough: no hall, shelves closer */
   mode: XRMode;
+  /**
+   * started by window.stashXR.enter() for another plugin's video: focus mode
+   * from the first frame, no library, and releasing the focus keeps it
+   */
+  focusOnly: boolean;
   settings: WebXRSettings;
   control: StashXRControl;
   source: SceneSource;

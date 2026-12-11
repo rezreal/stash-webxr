@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { factsRows, loadFacts, navButtonVisible, probeCapabilities, rowsText, saveFacts, sessionFacts } from "../src/xr/capabilities.ts";
+import { factsRows, loadFacts, navButtonVisible, probeCapabilities, rowsText, saveFacts, sessionFacts, supportedModes } from "../src/xr/capabilities.ts";
 
 function memoryStorage() {
   const m = new Map<string, string>();
@@ -102,5 +102,25 @@ describe("session facts", () => {
     const text = rowsText(factsRows(sessionFacts({}, "local", "XRWebGLLayer")));
     assert.match(text, /Granted features: not reported/);
     assert.doesNotMatch(text, /hand-tracking/);
+  });
+});
+
+describe("supportedModes", () => {
+  it("reports VR and AR as isSessionSupported says", async () => {
+    const xr = { isSessionSupported: async (m: string) => m === "immersive-ar" };
+    assert.deepEqual(await supportedModes({ isSecureContext: true, xr, scope: {} }), { vr: false, ar: true });
+  });
+
+  it("is all false on plain http, without navigator.xr, and when the probe throws", async () => {
+    const yes = { isSessionSupported: async () => true };
+    assert.deepEqual(await supportedModes({ isSecureContext: false, xr: yes, scope: {} }), { vr: false, ar: false });
+    assert.deepEqual(await supportedModes({ isSecureContext: true, scope: {} }), { vr: false, ar: false });
+    const boom = {
+      isSessionSupported: async (m: string) => {
+        if (m === "immersive-vr") throw new Error("x");
+        return true;
+      },
+    };
+    assert.deepEqual(await supportedModes({ isSecureContext: true, xr: boom, scope: {} }), { vr: false, ar: true });
   });
 });

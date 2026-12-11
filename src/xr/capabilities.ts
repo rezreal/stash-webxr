@@ -212,3 +212,17 @@ export function loadFacts(storage: StorageLike | undefined): SessionFacts | null
 export function rowsText(rows: CapabilityRow[]): string {
   return rows.map((r) => `${r.label.trim()}: ${r.value}`).join("\n");
 }
+
+/** for stashXR.supports(): which immersive modes isSessionSupported() reports (false where WebXR needs https) */
+export async function supportedModes(env: CapabilityEnv): Promise<{ vr: boolean; ar: boolean }> {
+  if (!env.isSecureContext || !env.xr || typeof env.xr.isSessionSupported !== "function") return { vr: false, ar: false };
+  const one = async (mode: string) => {
+    try {
+      return (await env.xr!.isSessionSupported!(mode)) === true;
+    } catch {
+      return false;
+    }
+  };
+  const [vr, ar] = await Promise.all([one("immersive-vr"), one("immersive-ar")]);
+  return { vr, ar };
+}

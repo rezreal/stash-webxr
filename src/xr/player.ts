@@ -29,6 +29,8 @@ import {
   type Projection,
   type StorageLike,
 } from "../play/projection.ts";
+import { frameRect } from "../play/focus.ts";
+import type { Rect } from "../contract.ts";
 import { ProgressTracker, type PlayerPrefs, type PlaybackSample } from "../play/progress.ts";
 import type { SceneDetail, SceneSource } from "../stash/scenes.ts";
 import type { PlayerView } from "../vrui/playerLayout.ts";
@@ -61,6 +63,51 @@ function remapUv(g: THREE.BufferGeometry, uv: { u0: number; du: number; v0: numb
   for (let i = 0; i < a.count; i++) a.setXY(i, uv.u0 + a.getX(i) * uv.du, uv.v0 + a.getY(i) * uv.dv);
   a.needsUpdate = true;
   return g;
+}
+
+/** removes and frees the group's meshes (the shared video material stays) */
+export function clearProjection(group: THREE.Group, material: THREE.Material): void {
+  for (const c of [...group.children]) {
+    group.remove(c);
+    const m = c as THREE.Mesh;
+    m.geometry?.dispose();
+    if (m.material !== material) (m.material as THREE.Material | undefined)?.dispose();
+  }
+}
+
+/**
+ * Fills `group` (emptied first) with the meshes a projection needs for a w x h
+ * frame: a flat screen or a sphere, one per eye for stereo (eye layers 1 / 2).
+ * Returns the flat screen's invisible raycast stand-in, null on spheres.
+ */
+export function buildProjection(group: THREE.Group, material: THREE.Material, p: Projection, w: number, h: number): THREE.Mesh | null {
+  clearProjection(group, material);
+  const stereo = stereoOf(p) !== "mono";
+  const shape = shapeOf(p);
+  const base = (): THREE.BufferGeometry => {
+    if (shape === "flat") {
+      const eye = eyeFrame(p, w, h);
+      const { widthM, heightM } = flatSize(eye.width / eye.height);
+      const g = new THREE.PlaneGeometry(widthM, heightM);
+      g.translate(0, FLAT.lift, -FLAT.dist);
+      return g;
+    }
+    // seen from inside (x mirrored); u runs left to right across the front, u = 0.5 straight ahead (-Z)
+    const g = shape === "180" ? new THREE.SphereGeometry(SPHERE_R, 64, 48, Math.PI, Math.PI) : new THREE.SphereGeometry(SPHERE_R, 96, 48, Math.PI / 2, Math.PI * 2);
+    g.scale(-1, 1, 1);
+    return g;
+  };
+  const eyes: ("mono" | "left" | "right")[] = stereo ? ["left", "right"] : ["mono"];
+  for (const eye of eyes) {
+    const mesh = new THREE.Mesh(remapUv(base(), eyeUv(p, eye)), material);
+    if (eye !== "mono") mesh.layers.set(eye === "left" ? 1 : 2);
+    mesh.renderOrder = -1;
+    group.add(mesh);
+  }
+  if (shape !== "flat") return null;
+  const proxy = new THREE.Mesh(base(), new THREE.MeshBasicMaterial({ visible: false }));
+  group.add(proxy);
+  return proxy;
 }
 
 export class ScenePlayer {
@@ -195,45 +242,11 @@ export class ScenePlayer {
     const key = `${this.projection}:${w}x${h}`;
     if (key === this.builtFor) return;
     this.builtFor = key;
-    this.clearMeshes();
-
-    const p = this.projection;
-    const stereo = stereoOf(p) !== "mono";
-    const shape = shapeOf(p);
-    const base = (): THREE.BufferGeometry => {
-      if (shape === "flat") {
-        const eye = eyeFrame(p, w, h);
-        const { widthM, heightM } = flatSize(eye.width / eye.height);
-        const g = new THREE.PlaneGeometry(widthM, heightM);
-        g.translate(0, FLAT.lift, -FLAT.dist);
-        return g;
-      }
-      // seen from inside (x mirrored); u runs left to right across the front, u = 0.5 straight ahead (-Z)
-      const g = shape === "180" ? new THREE.SphereGeometry(SPHERE_R, 64, 48, Math.PI, Math.PI) : new THREE.SphereGeometry(SPHERE_R, 96, 48, Math.PI / 2, Math.PI * 2);
-      g.scale(-1, 1, 1);
-      return g;
-    };
-    const eyes: ("mono" | "left" | "right")[] = stereo ? ["left", "right"] : ["mono"];
-    for (const eye of eyes) {
-      const mesh = new THREE.Mesh(remapUv(base(), eyeUv(p, eye)), this.material);
-      if (eye !== "mono") mesh.layers.set(eye === "left" ? 1 : 2);
-      mesh.renderOrder = -1;
-      this.group.add(mesh);
-    }
-    if (shape === "flat") {
-      const proxy = new THREE.Mesh(base(), new THREE.MeshBasicMaterial({ visible: false }));
-      this.hitProxy = proxy;
-      this.group.add(proxy);
-    }
+    this.hitProxy = buildProjection(this.group, this.material, this.projection, w, h);
   }
 
   private clearMeshes(): void {
-    for (const c of [...this.group.children]) {
-      this.group.remove(c);
-      const m = c as THREE.Mesh;
-      m.geometry?.dispose();
-      if (m.material !== this.material) (m.material as THREE.Material | undefined)?.dispose();
-    }
+    clearProjection(this.group, this.material);
     this.hitProxy = null;
   }
 
@@ -243,8 +256,10 @@ export class ScenePlayer {
   }
 
   /** what screen() reports, rig-local to `eyes` */
-  screenLocal(): ReturnType<typeof screenSpec> {
-    return screenSpec(this.projection, this.video.videoWidth || this.scene.width || 0, this.video.videoHeight || this.scene.height || 0);
+  screenLocal(): ReturnType<typeof screenSpec> & { frameRect: Rect } {
+    const w = this.video.videoWidth || this.scene.width || 0;
+    const h = this.video.videoHeight || this.scene.height || 0;
+    return { ...screenSpec(this.projection, w, h), frameRect: frameRect(this.projection, w, h) };
   }
 
   view(): PlayerView {

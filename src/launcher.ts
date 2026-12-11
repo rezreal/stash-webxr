@@ -6,12 +6,12 @@ import type { StashXRControl } from "./contract.ts";
 import { handOff, type HandoffEnv, type PlayerLike, type SpiralLike, type VideoLike } from "./play/handoff.ts";
 import { clearOverlays, offerBackToVR, showInVrBar, showNotice, showPlayButton } from "./play/overlay.ts";
 import { installPageExits } from "./xr/escape.ts";
-import type { WebXRSettings } from "./settings.ts";
+import { DEFAULT_SETTINGS, type WebXRSettings } from "./settings.ts";
 import { stashSceneSource } from "./stash/scenes.ts";
 import { stashUrl } from "./stash/url.ts";
 import { pluginApi, type History } from "./ui/pluginApi.ts";
 import type { RunningApp, XRMode } from "./xr/api.ts";
-import { OPTIONAL_FEATURES, saveFacts, type CapabilityRow } from "./xr/capabilities.ts";
+import { OPTIONAL_FEATURES, saveFacts, supportedModes, type CapabilityRow } from "./xr/capabilities.ts";
 import { loadChunk } from "./xr/loader.ts";
 
 const VIDEO_PLAYER_ID = "VideoJsPlayer";
@@ -81,14 +81,18 @@ function handoffEnv(app: RunningApp): HandoffEnv {
   };
 }
 
-export async function enterVR(settings: WebXRSettings, probeRows: CapabilityRow[], mode: XRMode = "immersive-vr"): Promise<void> {
+/**
+ * focusOnly: started by window.stashXR.enter() for another plugin's video:
+ * the library never shows (see StartOptions.focusOnly).
+ */
+export async function enterVR(settings: WebXRSettings, probeRows: CapabilityRow[], mode: XRMode = "immersive-vr", focusOnly = false): Promise<void> {
   if (running || starting) return;
   if (!control) throw new Error("webxr: not initialised");
   const xr = navigator.xr;
   if (!xr) throw new Error("This browser has no WebXR (navigator.xr).");
   starting = true;
   changed();
-  last = { settings, probeRows, mode };
+  if (!focusOnly) last = { settings, probeRows, mode };
   clearOverlays();
   let session: XRSession | undefined;
   let cleanupExits: (() => void) | undefined;
@@ -109,6 +113,7 @@ export async function enterVR(settings: WebXRSettings, probeRows: CapabilityRow[
     const app = await chunk.startApp({
       session,
       mode,
+      focusOnly,
       settings,
       control,
       source: stashSceneSource(),
@@ -138,6 +143,26 @@ export async function enterVR(settings: WebXRSettings, probeRows: CapabilityRow[
     starting = false;
     changed();
   }
+}
+
+/**
+ * window.stashXR.enter(): requestSession comes first in the caller's click
+ * (enterVR awaits nothing before it). A session already running counts.
+ */
+export async function enterForContract(mode: "vr" | "ar"): Promise<boolean> {
+  if (running) return true;
+  if (starting) return false;
+  try {
+    await enterVR(last?.settings ?? DEFAULT_SETTINGS, last?.probeRows ?? [], mode === "ar" ? "immersive-ar" : "immersive-vr", true);
+    return running !== null;
+  } catch (err) {
+    console.warn("[webxr] stashXR.enter refused", err);
+    return false;
+  }
+}
+
+export function supportsForContract(): Promise<{ vr: boolean; ar: boolean }> {
+  return supportedModes({ isSecureContext: window.isSecureContext, xr: navigator.xr, scope: {} });
 }
 
 /** "Back to VR" after a scene: same settings as last time */

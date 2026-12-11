@@ -258,8 +258,24 @@ window.stashXR = {
     widthM: number, // console 1.2
     heightM: number,// console 0.675
     viewport: { width: number, height: number }, // what the panel shows, px; (0,0) = top-left; console 2048 x 1152
+    content: "console" | "video",                // since 0.6.0
+    frameRect?: { x, y, width, height },         // content "video": the video frame px the viewport shows
   } | null,
   // eyeGaze?(frame, refSpace): XRPose | null  - optional seam, not provided (no WebXR eye-gaze API)
+
+  // since 0.6.0, focus mode for another plugin's video (all optional, feature-detect each):
+  // request a session from a click on your page; false if refused / unsupported / not WebXR
+  enter?(opts?: { mode?: "vr" | "ar" }): Promise<boolean>,
+  // what isSessionSupported() says, for button labels
+  supports?(): Promise<{ vr: boolean, ar: boolean }>,
+  // show the PAGE's <video> alone (now, or once a session starts); returns release()
+  focusVideo?(opts: { video: () => HTMLVideoElement | null, sceneId: string }): () => void,
+  // a canvas of yours as a quad under the video screen
+  hud?(canvas: HTMLCanvasElement, opts?: { placement?: "below", widthM?: number /* 1.6 */ }): {
+    update(): void,                                        // re-upload the canvas
+    onSelect(cb: (x: number, y: number) => void): () => void, // trigger / pinch, canvas px
+    remove(): void,
+  },
 };
 ```
 
@@ -297,7 +313,53 @@ window.stashXR = {
 - With Play = `handoff`, and for Spiral Visualizer scenes, the session ends
   when the user plays a scene; listeners get `onSession(null)`, then the
   browser's fullscreen video player takes over.
+- `frameRect` (on `content: "video"`, library playback and focus mode
+  alike) is the rectangle of the **source frame** (px, top-left origin)
+  that `viewport` shows; `viewport` is its size. Flat 2D: the whole frame;
+  flat SBS: the left half; top/bottom: the top half; 180° / 360°: the
+  90° × 90° crop at the centre of the left (top) eye, the part the stand-in
+  plane spans (5760 × 2880 180° SBS: x 720, y 720, 1440 × 1440).
 - Listener exceptions are caught and logged, never break the frame loop.
+
+### Focus mode: another plugin's video (since 0.6.0)
+
+For a plugin that plays a scene on stash's own scene page and keeps driving
+that page's `<video class="vjs-tech">` (Skilltree's sessions: their pause,
+seek and rate locks stay on the page). stash-webxr only displays it.
+
+- `enter({mode})` requests an `immersive-vr` / `immersive-ar` session; call
+  it straight from your click handler (requestSession comes first, before any
+  await). It resolves `true` once the session runs (also when one already
+  runs), `false` if it was refused. A session started this way never shows
+  the library: it starts in focus mode. `supports()` says which modes the
+  browser offers (both false on plain http).
+- `focusVideo({video, sceneId})` (once `onSession` reports the session, or
+  before: the request waits for one) shows that video, and nothing else: in
+  VR a near-black void without shelves, hall, console or covers; in AR only
+  passthrough. `video()` is read every frame (stash's player can swap its
+  element); while it returns null, or the element has no picture yet, the
+  screen is hidden. The screen sits where the in-VR player puts it (flat
+  3.4 m ahead, 180° / 360° sphere; AR scaled 0.6), the projection is guessed
+  as in library playback from the scene's file names, tags and the frame's
+  aspect, and the user's per-scene **View** choice still wins.
+  stash-webxr adds no playback controls; the only way out is the usual one
+  (the headset's system / menu button ends the session, the page's
+  **Exit VR** bar and Escape). `screen()` reports `content: "video"` with
+  `frameRect`. A later `focusVideo()` replaces the earlier one.
+- `release()` returns to the library (a library player that was playing
+  stays stopped). In a session started by `enter()` it changes nothing: the
+  video keeps showing until the session ends. A stale `release()` (after a
+  newer `focusVideo()`) does nothing.
+- `hud(canvas, {placement: "below", widthM})` shows your canvas as a quad
+  centred under the video screen (0.1 m below its lower edge; on a sphere
+  2.4 m ahead, its top 0.5 m below the eyes), `widthM` wide (default
+  1.6 m), as high as the canvas's aspect, tilted to face the eyes, scaled
+  like the screen in AR. More HUDs stack downwards, oldest on top. The
+  texture is uploaded when the HUD is added and again only after
+  `update()`. Trigger or hand pinch on it calls `onSelect(x, y)` with canvas
+  px (the canvas's `width` / `height`, not CSS px). HUDs show in focus mode
+  only; there the controllers' rays and cursors are drawn only while they
+  point at a HUD, and nothing else takes the pointer.
 
 ## Unverified on hardware
 
@@ -330,7 +392,9 @@ rendering the room and console with an ordinary camera). Not yet confirmed on th
 - whether the Pico browser offers `immersive-ar` with passthrough (the
   readout shows it), and how the room reads over the real one,
 - preview clips on a video texture in the Pico browser, and whether it
-  allows preview sound inside the session.
+  allows preview sound inside the session,
+- focus mode: the page's video.js `<video>` on a texture while the page is
+  behind the session, and `enter()` from a click on the page.
 
 ## License
 

@@ -9,6 +9,12 @@
 // three.js's world space IS the session's reference space (the scene root is
 // never transformed); the room hangs off a rig placed under the viewer, and
 // window.stashXR.screen() reads the console's world transform.
+//
+// Focus mode (window.stashXR.focusVideo, or a session from stashXR.enter):
+// another plugin's page video alone, on the player's meshes (focus.ts), with
+// that plugin's HUD canvases under it. Nothing else is drawn: VR is a dark
+// void, AR is passthrough. Pointers only hit HUDs, and a ray shows only while
+// it points at one.
 import * as THREE from "three";
 import { VrUi } from "../vrui/controller.ts";
 import { ImageCache, drawPanel } from "../vrui/draw.ts";
@@ -20,7 +26,9 @@ import { CONSOLE_DIST, CONSOLE_DROP, CONSOLE_TILT, PANEL_H, PANEL_W, defaultRig,
 import { createWorld } from "./world.ts";
 import { Shelves, type CardHit } from "./shelves.ts";
 import { capacity } from "../room/shelfLayout.ts";
-import type { StashXRScreen } from "../contract.ts";
+import type { HudEntry, StashXRScreen } from "../contract.ts";
+import { FocusScreen } from "./focus.ts";
+import { hudPlaces, hudPx } from "../play/focus.ts";
 import { shelfLabel, type ListPage, type Loadable } from "../vrui/layout.ts";
 import { pageStep, type StickState } from "./stick.ts";
 import { firstPoseWatchdog } from "./escape.ts";
@@ -30,6 +38,9 @@ import { playRoute, spiralInstalled } from "../play/route.ts";
 
 /** shelves at 3 m * this in AR */
 const AR_SHELF_SCALE = 0.6;
+const ROOM_BG = "#e8edf0";
+/** focus mode in VR: nothing but the video */
+const VOID_BG = "#050507";
 
 /** where the library was left, so re-entering VR after a scene comes back to it */
 let lastQuery: SceneQuery | undefined;
@@ -83,7 +94,9 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
   const floorY = refType === "local-floor" ? 0 : -1.5;
 
   const scene = new THREE.Scene();
-  scene.background = passthrough ? null : new THREE.Color("#e8edf0");
+  const roomBg = new THREE.Color(ROOM_BG);
+  const voidBg = new THREE.Color(VOID_BG);
+  scene.background = passthrough ? null : o.focusOnly ? voidBg : roomBg;
   const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 200);
   scene.add(camera);
 
@@ -140,11 +153,13 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
     applyRig(rigFromPose({ x: pp.x, y: pp.y, z: pp.z }, { x: q.x, y: q.y, z: q.z, w: q.w }, floorY));
   };
 
-  const screen = (): StashXRScreen => {
-    if (player) {
+  const screen = (): StashXRScreen | null => {
+    const video = focusScreen ?? player;
+    if (!video && inFocus()) return null;
+    if (video) {
       // the video screen (or the stand-in plane ahead on a sphere), see projection.ts screenSpec
-      const spec = player.screenLocal();
-      const k = player.group.scale.x;
+      const spec = video.screenLocal();
+      const k = playerScale;
       eyes.updateMatrixWorld(true);
       const origin = eyes.localToWorld(new THREE.Vector3(0, spec.centre.y * k, spec.centre.z * k));
       const q = eyes.getWorldQuaternion(new THREE.Quaternion());
@@ -157,6 +172,8 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
         widthM: spec.widthM * k,
         heightM: spec.heightM * k,
         viewport: spec.viewport,
+        content: "video",
+        frameRect: spec.frameRect,
       };
     }
     panel.updateMatrixWorld(true);
@@ -170,6 +187,7 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
       widthM: PANEL_W,
       heightM: PANEL_H,
       viewport: { width: CANVAS_W, height: CANVAS_H },
+      content: "console",
     };
   };
 
@@ -218,20 +236,120 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
   /** the hall's meshes as they were (AR hides them already); the lights stay on for the stand */
   const hallMeshes = world.group.children.filter((c) => !(c as THREE.Light).isLight).map((c) => ({ obj: c, visible: c.visible }));
   const setConsole = (visible: boolean) => {
-    panel.visible = visible;
-    stand.visible = visible;
+    panel.visible = visible && !inFocus();
+    stand.visible = panel.visible;
     dirty = true;
   };
-  /** the room around the player: shelves away, the hall dimmed (flat) or hidden (sphere) */
+  /** the room around the player: shelves away, the hall dimmed (flat) or hidden (sphere); focus mode: nothing */
   const stageRoom = () => {
     const p = player;
-    shelves.group.visible = !p;
-    for (const m of hallMeshes) m.obj.visible = m.visible && !(p && p.immersive());
+    const focus = inFocus();
+    shelves.group.visible = !p && !focus;
+    for (const m of hallMeshes) m.obj.visible = m.visible && !focus && !(p && p.immersive());
     for (const l of lights) l.light.intensity = l.intensity * (p ? 0.25 : 1);
-    if (p) shelves.setHovered(null);
+    if (p || focus) shelves.setHovered(null);
+    if (!passthrough) scene.background = focus ? voidBg : roomBg;
+    panel.visible = panel.visible && !focus;
+    stand.visible = panel.visible;
   };
+
+  // --- focus mode ---------------------------------------------------------
+  /** the focus group: the page video and the HUDs, scaled like the player in AR */
+  const focusGroup = new THREE.Group();
+  focusGroup.scale.setScalar(passthrough ? AR_SHELF_SCALE : 1);
+  eyes.add(focusGroup);
+  let focusScreen: FocusScreen | null = null;
+  const inFocus = () => o.focusOnly || focusScreen !== null;
+  const startFocus = (req: NonNullable<ReturnType<typeof control.focus>>) => {
+    if (focusScreen?.request === req) return;
+    stopFocusScreen();
+    // a library scene playing: its console goes back to the details (and stops it, via onStopPlayer)
+    if (player) ui.stopPlayer();
+    void stopPlayer();
+    const f = new FocusScreen(req, o.source, storage, (...a) => console.warn(...a));
+    focusScreen = f;
+    focusGroup.add(f.group);
+    stageRoom();
+    setConsole(false);
+  };
+  const stopFocusScreen = () => {
+    const f = focusScreen;
+    if (!f) return;
+    focusScreen = null;
+    focusGroup.remove(f.group);
+    f.dispose();
+  };
+  const syncFocus = () => {
+    const req = control.focus();
+    if (req) startFocus(req);
+    // a session started for the focus keeps showing it: release() changes nothing there
+    else if (focusScreen && !o.focusOnly) {
+      stopFocusScreen();
+      stageRoom();
+      setConsole(true);
+      syncShelves = true;
+    }
+  };
+
+  // HUDs: one quad each, texture uploaded at creation and after update()
+  interface HudView {
+    entry: HudEntry;
+    mesh: THREE.Mesh;
+    texture: THREE.CanvasTexture;
+    version: number;
+  }
+  const hudGeo = new THREE.PlaneGeometry(1, 1);
+  const hudViews = new Map<HudEntry, HudView>();
+  const syncHuds = () => {
+    const live = control.huds();
+    for (const [entry, v] of hudViews) {
+      if (live.includes(entry)) continue;
+      hudViews.delete(entry);
+      focusGroup.remove(v.mesh);
+      (v.mesh.material as THREE.Material).dispose();
+      v.texture.dispose();
+    }
+    for (const entry of live) {
+      if (hudViews.has(entry)) continue;
+      const texture = new THREE.CanvasTexture(entry.canvas);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
+      const mesh = new THREE.Mesh(hudGeo, new THREE.MeshBasicMaterial({ map: texture, transparent: true, toneMapped: false }));
+      mesh.renderOrder = 5;
+      focusGroup.add(mesh);
+      hudViews.set(entry, { entry, mesh, texture, version: entry.version });
+    }
+  };
+  /** every frame in focus mode: HUD places under the screen, fresh textures after update() */
+  const layoutHuds = () => {
+    const show = inFocus();
+    const views = control.huds().map((e) => hudViews.get(e)).filter((v): v is HudView => !!v);
+    const cur = focusScreen?.current() ?? { projection: "flat" as const, w: 1920, h: 1080 };
+    const places = hudPlaces(
+      cur.projection,
+      cur.w,
+      cur.h,
+      views.map((v) => ({ widthM: v.entry.widthM, canvasW: v.entry.canvas.width, canvasH: v.entry.canvas.height })),
+    );
+    views.forEach((v, i) => {
+      const pl = places[i]!;
+      v.mesh.visible = show;
+      v.mesh.position.set(0, pl.y, pl.z);
+      v.mesh.rotation.set(-pl.tilt, 0, 0);
+      v.mesh.scale.set(pl.widthM, pl.heightM, 1);
+      if (v.entry.version !== v.version) {
+        v.version = v.entry.version;
+        v.texture.needsUpdate = true;
+      }
+    });
+  };
+  const offFocus = control.onFocusChange(() => {
+    if (ending) return;
+    syncFocus();
+    syncHuds();
+  });
   const startPlayer = (scene: SceneDetail, startSec: number): boolean => {
-    if (ending) return false;
+    if (ending || inFocus()) return false;
     if (playRoute(o.settings, scene, spiralInstalled(globalThis)) !== "vr") return false;
     void stopPlayer();
     const p = new ScenePlayer({
@@ -300,12 +418,20 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
   const cursorMat = new THREE.MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0.9, depthTest: false });
 
   /** what the pointer's ray hits first: a console widget (or the console itself) or a cover card */
-  type Hit = { widget: Widget | undefined; card: CardHit | null; point: THREE.Vector3; px?: { x: number; y: number } };
+  type Hit = { widget: Widget | undefined; card: CardHit | null; point: THREE.Vector3; px?: { x: number; y: number }; hud?: HudEntry };
   const hitFor = (p: Pointer): Hit | null => {
     p.ctrl.updateMatrixWorld(true);
     tmpMat.identity().extractRotation(p.ctrl.matrixWorld);
     raycaster.ray.origin.setFromMatrixPosition(p.ctrl.matrixWorld);
     raycaster.ray.direction.set(0, 0, -1).applyMatrix4(tmpMat);
+    if (inFocus()) {
+      // focus mode: only HUDs take the pointer
+      const meshes = [...hudViews.values()].filter((v) => v.mesh.visible).map((v) => v.mesh);
+      const h = meshes.length ? raycaster.intersectObjects(meshes, false)[0] : undefined;
+      const view = h && [...hudViews.values()].find((v) => v.mesh === h.object);
+      const px = view && h.uv ? hudPx(h.uv.x, h.uv.y, view.entry.canvas.width, view.entry.canvas.height) : null;
+      return view && px ? { widget: undefined, card: null, point: h.point, px, hud: view.entry } : null;
+    }
     const onPanel = panel.visible ? raycaster.intersectObject(panel, false)[0] : undefined;
     const card = player ? null : shelves.raycast(raycaster);
     if (card && (!onPanel || card.distance < onPanel.distance)) return { widget: undefined, card, point: card.point };
@@ -341,7 +467,7 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
     ctrl.addEventListener("connected", (e: { data?: XRInputSource }) => {
       p.source = e.data ?? null;
       // gaze-style sources have no ray worth drawing at the eye
-      ray.visible = p.source?.targetRayMode === "tracked-pointer";
+      ray.visible = p.source?.targetRayMode === "tracked-pointer" && !inFocus();
       updateFacts();
     });
     ctrl.addEventListener("disconnected", () => {
@@ -354,6 +480,10 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
     ctrl.addEventListener("select", () => {
       // fresh hit: a transient pointer may not have had a frame of hover yet
       const hit = hitFor(p);
+      if (inFocus()) {
+        if (hit?.hud && hit.px) hit.hud.select(hit.px.x, hit.px.y);
+        return;
+      }
       if (hit?.card) return pickCard(hit.card);
       // the console hidden while playing: any click brings it back
       if (player && !panel.visible) return setConsole(true);
@@ -361,7 +491,11 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
       if (w) press(w, hit ? hit.px : p.px);
     });
     // while playing, grip hides / shows the console; otherwise it goes back
-    ctrl.addEventListener("squeeze", () => (player ? setConsole(!panel.visible) : ui.back()));
+    ctrl.addEventListener("squeeze", () => {
+      if (inFocus()) return;
+      if (player) setConsole(!panel.visible);
+      else ui.back();
+    });
     return p;
   });
 
@@ -421,6 +555,10 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
     }
     control.frame(frame, refSpace);
 
+    if (focusScreen) focusScreen.frame();
+    layoutHuds();
+    const focus = inFocus();
+
     const before = [...hovered];
     hovered.clear();
     let cardHover: CardHit | null = null;
@@ -431,6 +569,8 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
         continue;
       }
       const hit = hitFor(p);
+      // focus mode: the ray only while it points at a HUD
+      p.ray.visible = p.source.targetRayMode === "tracked-pointer" && (!focus || !!hit);
       if (hit) {
         p.cursor.visible = true;
         p.cursor.position.copy(hit.point);
@@ -449,14 +589,14 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
       p.card = card;
       if (card) cardHover = card;
       if (p.hovered) hovered.add(p.hovered);
-      const axes = player ? undefined : p.source.gamepad?.axes;
+      const axes = player || focus ? undefined : p.source.gamepad?.axes;
       if (axes) {
         const step = pageStep(p.stick, axes);
         if (step) ui.page(step);
       }
     }
     if (before.length !== hovered.size || before.some((w) => !hovered.has(w))) dirty = true;
-    if (!player) shelves.setHovered(cardHover);
+    if (!player && !focus) shelves.setHovered(cardHover);
     if (player) {
       player.frame();
       if (playerChanged || Math.floor(player.video.currentTime || 0) !== ui.state.player?.timeSec) {
@@ -488,7 +628,9 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
   session.addEventListener("inputsourceschange", onInputs);
   const teardown = () => {
     watchdog.cancel();
+    offFocus();
     void stopPlayer();
+    stopFocusScreen();
     session.removeEventListener("inputsourceschange", onInputs);
     lastQuery = ui.state.query;
     ui.dispose();
@@ -507,6 +649,12 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
       rayMat.dispose();
       cursorGeo.dispose();
       cursorMat.dispose();
+      for (const v of hudViews.values()) {
+        (v.mesh.material as THREE.Material).dispose();
+        v.texture.dispose();
+      }
+      hudViews.clear();
+      hudGeo.dispose();
       renderer.dispose();
       resolveEnded();
     }, 0);
@@ -526,7 +674,12 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
   control.setScreen(screen);
   control.setSession(session, refSpace);
   o.onFacts(facts);
-  ui.start();
+  // a session for another plugin's video never shows the library
+  if (!o.focusOnly) ui.start();
+  syncHuds();
+  syncFocus();
+  stageRoom();
+  setConsole(!o.focusOnly);
   o.source
     .previewSound()
     .then((on) => (shelves.preview.sound = on))

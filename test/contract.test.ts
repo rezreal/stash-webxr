@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { createStashXR, installStashXR, type StashXRScreen, type WindowLike } from "../src/contract.ts";
+import { HUD_DEFAULT_WIDTH_M, createStashXR, installStashXR, type StashXRScreen, type WindowLike } from "../src/contract.ts";
 
 const session = { id: "s" } as unknown as XRSession;
 const ref = { id: "r" } as unknown as XRReferenceSpace;
@@ -63,5 +63,110 @@ describe("stashXR contract", () => {
     assert.equal(win.stashXR, a.api);
     assert.equal(events.length, 1);
     assert.equal(a.api.version, 1);
+  });
+
+  it("screen() copies content and frameRect", () => {
+    const c = createStashXR();
+    const video: StashXRScreen = { ...screen, viewport: { width: 1920, height: 1080 }, content: "video", frameRect: { x: 0, y: 0, width: 1920, height: 1080 } };
+    c.setScreen(() => video);
+    c.setSession(session, ref);
+    const s = c.api.screen()!;
+    assert.equal(s.content, "video");
+    assert.deepEqual(s.frameRect, { x: 0, y: 0, width: 1920, height: 1080 });
+    s.frameRect!.x = 5;
+    assert.equal(c.api.screen()!.frameRect!.x, 0);
+  });
+
+  it("enter() and supports() go to the hooks; false without them or when they fail", async () => {
+    const errors: unknown[] = [];
+    const c = createStashXR((...a) => errors.push(a));
+    assert.equal(await c.api.enter!(), false);
+    assert.deepEqual(await c.api.supports!(), { vr: false, ar: false });
+    const modes: string[] = [];
+    c.setHooks({ enter: async (m) => (modes.push(m), true), supports: async () => ({ vr: true, ar: true }) });
+    assert.equal(await c.api.enter!(), true);
+    assert.equal(await c.api.enter!({ mode: "ar" }), true);
+    assert.equal(await c.api.enter!({ mode: "vr" }), true);
+    assert.deepEqual(modes, ["vr", "ar", "vr"]);
+    assert.deepEqual(await c.api.supports!(), { vr: true, ar: true });
+    c.setHooks({
+      enter: async () => {
+        throw new Error("refused");
+      },
+      supports: async () => {
+        throw new Error("no");
+      },
+    });
+    assert.equal(await c.api.enter!(), false);
+    assert.deepEqual(await c.api.supports!(), { vr: false, ar: false });
+    assert.equal(errors.length, 1);
+  });
+
+  it("focusVideo(): the latest request wins; a stale release() changes nothing", () => {
+    const c = createStashXR();
+    let changes = 0;
+    const off = c.onFocusChange(() => changes++);
+    const video = () => null;
+    const releaseA = c.api.focusVideo!({ video, sceneId: "1" });
+    assert.equal(c.focus()!.video, video);
+    assert.equal(c.focus()!.sceneId, "1");
+    const releaseB = c.api.focusVideo!({ video, sceneId: "2" });
+    releaseA();
+    assert.equal(c.focus()!.sceneId, "2");
+    releaseB();
+    assert.equal(c.focus(), null);
+    releaseB();
+    off();
+    c.api.focusVideo!({ video, sceneId: "3" });
+    assert.equal(changes, 3);
+    assert.throws(() => c.api.focusVideo!({ video: null as unknown as () => null, sceneId: "x" }), TypeError);
+  });
+
+  it("focusVideo() can be asked for before a session and outlives it", () => {
+    const c = createStashXR();
+    c.api.focusVideo!({ video: () => null, sceneId: "1" });
+    c.setSession(session, ref);
+    c.setSession(null, null);
+    assert.equal(c.focus()!.sceneId, "1");
+  });
+
+  it("hud(): default width, update() bumps the version, onSelect listeners, remove()", () => {
+    const errors: unknown[] = [];
+    const c = createStashXR((...a) => errors.push(a));
+    let changes = 0;
+    c.onFocusChange(() => changes++);
+    const canvas = { width: 800, height: 200 } as HTMLCanvasElement;
+    const h = c.api.hud!(canvas);
+    const wide = c.api.hud!(canvas, { placement: "below", widthM: 2.5 });
+    const bad = c.api.hud!(canvas, { widthM: -1 });
+    const [e, w, b] = c.huds();
+    assert.equal(e!.canvas, canvas);
+    assert.equal(e!.placement, "below");
+    assert.equal(e!.widthM, HUD_DEFAULT_WIDTH_M);
+    assert.equal(w!.widthM, 2.5);
+    assert.equal(b!.widthM, HUD_DEFAULT_WIDTH_M);
+    assert.equal(e!.version, 0);
+    h.update();
+    h.update();
+    assert.equal(e!.version, 2);
+    const got: number[][] = [];
+    const off = h.onSelect((x, y) => got.push([x, y]));
+    h.onSelect(() => {
+      throw new Error("boom");
+    });
+    e!.select(10, 20);
+    off();
+    e!.select(1, 2);
+    assert.deepEqual(got, [[10, 20]]);
+    assert.equal(errors.length, 2);
+    h.remove();
+    h.remove();
+    h.update();
+    assert.equal(e!.version, 2);
+    assert.deepEqual(c.huds(), [w, b]);
+    wide.remove();
+    bad.remove();
+    assert.equal(c.huds().length, 0);
+    assert.equal(changes, 6);
   });
 });

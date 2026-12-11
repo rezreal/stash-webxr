@@ -15,6 +15,12 @@
 // "Contract with stash-webxr" (its README), including the optional eyeGaze
 // seam this plugin does not provide yet.
 //
+// Focus mode (optional members, feature detected): enter() / supports() start
+// a session from another plugin's click, focusVideo() shows that plugin's
+// page <video> alone (a dark void in VR, passthrough in AR), and hud() adds a
+// canvas of its own under the video screen. Both are kept here, so they can
+// be asked for before the session runs; the app reads them every frame.
+//
 // Pure (no DOM, no three.js): the immersive app drives it through the
 // StashXRControl half.
 
@@ -32,7 +38,43 @@ export interface StashXRScreen {
   heightM: number;
   /** what the panel shows, px; panel top-left = (0,0) */
   viewport?: { width: number; height: number };
+  /** what the panel shows; absent = "console" */
+  content?: "console" | "video";
+  /** content "video": the part of the video FRAME (source px, top-left origin) the viewport shows */
+  frameRect?: Rect;
 }
+
+export interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export type EnterMode = "vr" | "ar";
+
+export interface FocusVideoOptions {
+  /** read every frame: the page's player may swap its element */
+  video: () => HTMLVideoElement | null;
+  /** for the projection guess and the per-scene override */
+  sceneId: string;
+}
+
+export interface HudOptions {
+  placement?: "below";
+  /** apparent width in metres, default 1.6 */
+  widthM?: number;
+}
+
+export interface HudHandle {
+  /** the canvas changed: upload it again (nothing is uploaded otherwise) */
+  update(): void;
+  /** trigger / pinch on the quad, in canvas px; returns unsubscribe */
+  onSelect(cb: (x: number, y: number) => void): () => void;
+  remove(): void;
+}
+
+export const HUD_DEFAULT_WIDTH_M = 1.6;
 
 export type SessionListener = (session: XRSession | null) => void;
 export type FrameListener = (frame: XRFrame, refSpace: XRReferenceSpace) => void;
@@ -49,6 +91,30 @@ export interface StashXR {
   screen(): StashXRScreen | null;
   /** optional seam for real eye tracking (forward = -Z); not provided: WebXR has no eye-gaze API yet */
   eyeGaze?(frame: XRFrame, refSpace: XRReferenceSpace): XRPose | null;
+  /** request an immersive session; call inside a user gesture. false if refused or unsupported */
+  enter?(opts?: { mode?: EnterMode }): Promise<boolean>;
+  /** which modes this browser supports */
+  supports?(): Promise<{ vr: boolean; ar: boolean }>;
+  /** show the page's video alone (now, or once a session starts); returns release() */
+  focusVideo?(opts: FocusVideoOptions): () => void;
+  /** a canvas shown as a quad under the video screen in focus mode */
+  hud?(canvas: HTMLCanvasElement, opts?: HudOptions): HudHandle;
+}
+
+/** a HUD as the app sees it */
+export interface HudEntry {
+  readonly canvas: HTMLCanvasElement;
+  readonly placement: "below";
+  readonly widthM: number;
+  /** bumped by update(); the app re-uploads when it differs from what it uploaded */
+  readonly version: number;
+  /** calls the onSelect listeners */
+  select(x: number, y: number): void;
+}
+
+export interface StashXRHooks {
+  enter(mode: EnterMode): Promise<boolean>;
+  supports(): Promise<{ vr: boolean; ar: boolean }>;
 }
 
 /** what the immersive app uses to feed the contract */
@@ -57,6 +123,14 @@ export interface StashXRControl {
   setSession(session: XRSession | null, refSpace: XRReferenceSpace | null): void;
   setScreen(get: (() => StashXRScreen | null) | null): void;
   frame(frame: XRFrame, refSpace: XRReferenceSpace): void;
+  /** enter() / supports() go here (the launcher) */
+  setHooks(h: StashXRHooks): void;
+  /** the current focusVideo() request, or null */
+  focus(): FocusVideoOptions | null;
+  /** the HUDs, oldest first */
+  huds(): readonly HudEntry[];
+  /** a focus request came or went, or a HUD was added or removed; returns unsubscribe */
+  onFocusChange(cb: () => void): () => void;
 }
 
 export const READY_EVENT = "stashxr:ready";
@@ -75,6 +149,13 @@ export function createStashXR(log: (...a: unknown[]) => void = console.error): S
   let screenGetter: (() => StashXRScreen | null) | null = null;
   const sessionListeners = new Set<SessionListener>();
   const frameListeners = new Set<FrameListener>();
+  let hooks: StashXRHooks | null = null;
+  let focus: FocusVideoOptions | null = null;
+  let huds: HudEntry[] = [];
+  const focusListeners = new Set<() => void>();
+  const focusChanged = () => {
+    for (const l of [...focusListeners]) safeCall(l, [], "focus", log);
+  };
 
   const api: StashXR = {
     version: 1,
@@ -107,6 +188,70 @@ export function createStashXR(log: (...a: unknown[]) => void = console.error): S
         widthM: s.widthM,
         heightM: s.heightM,
         ...(s.viewport ? { viewport: { ...s.viewport } } : {}),
+        ...(s.content ? { content: s.content } : {}),
+        ...(s.frameRect ? { frameRect: { ...s.frameRect } } : {}),
+      };
+    },
+    async enter(opts) {
+      if (!hooks) return false;
+      try {
+        return await hooks.enter(opts?.mode === "ar" ? "ar" : "vr");
+      } catch (err) {
+        log("[webxr] stashXR enter failed", err);
+        return false;
+      }
+    },
+    async supports() {
+      if (!hooks) return { vr: false, ar: false };
+      try {
+        return await hooks.supports();
+      } catch {
+        return { vr: false, ar: false };
+      }
+    },
+    focusVideo(opts) {
+      if (!opts || typeof opts.video !== "function") throw new TypeError("stashXR.focusVideo: video must be a function");
+      // a copy, so the caller's object can change without moving the request
+      const mine: FocusVideoOptions = { video: opts.video, sceneId: String(opts.sceneId ?? "") };
+      focus = mine;
+      focusChanged();
+      return () => {
+        if (focus !== mine) return;
+        focus = null;
+        focusChanged();
+      };
+    },
+    hud(canvas, opts) {
+      const w = opts?.widthM;
+      const listeners = new Set<(x: number, y: number) => void>();
+      let removed = false;
+      const entry = {
+        canvas,
+        placement: "below" as const,
+        widthM: typeof w === "number" && Number.isFinite(w) && w > 0 ? w : HUD_DEFAULT_WIDTH_M,
+        version: 0,
+        select(x: number, y: number) {
+          for (const l of [...listeners]) safeCall(l, [x, y], "hud select", log);
+        },
+      };
+      huds = [...huds, entry];
+      focusChanged();
+      return {
+        update() {
+          if (!removed) entry.version++;
+        },
+        onSelect(cb) {
+          const e = (x: number, y: number) => cb(x, y);
+          listeners.add(e);
+          return () => void listeners.delete(e);
+        },
+        remove() {
+          if (removed) return;
+          removed = true;
+          listeners.clear();
+          huds = huds.filter((h) => h !== entry);
+          focusChanged();
+        },
       };
     },
   };
@@ -126,6 +271,16 @@ export function createStashXR(log: (...a: unknown[]) => void = console.error): S
     },
     frame(f, r) {
       for (const l of [...frameListeners]) safeCall(l, [f, r], "frame", log);
+    },
+    setHooks(h) {
+      hooks = h;
+    },
+    focus: () => focus,
+    huds: () => huds,
+    onFocusChange(cb) {
+      const entry = () => cb();
+      focusListeners.add(entry);
+      return () => void focusListeners.delete(entry);
     },
   };
 }

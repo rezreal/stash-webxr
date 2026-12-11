@@ -4,7 +4,8 @@
 // tilted quad, drawn by vrui/). Pointing: every input source's target ray -
 // tracked controllers and hands alike - hovers cards and console; select
 // (trigger, pinch) picks a cover or presses a console button, squeeze goes
-// back, the thumbstick turns the library's pages.
+// back, the thumbstick turns the library's pages. The console's Hand test
+// view logs every select / squeeze per input source and draws hand joints.
 //
 // three.js's world space IS the session's reference space (the scene root is
 // never transformed); the room hangs off a rig placed under the viewer, and
@@ -21,7 +22,8 @@ import { ImageCache, drawPanel } from "../vrui/draw.ts";
 import { CANVAS_H, CANVAS_W, hitTest, sliderValue, uvToCanvas, type PlayerCmd, type Widget } from "../vrui/widgets.ts";
 import type { SceneDetail, SceneQuery } from "../stash/scenes.ts";
 import type { RunningApp, StartOptions } from "./api.ts";
-import { factsRows, sessionFacts, type CapabilityRow, type SessionFacts } from "./capabilities.ts";
+import { describeInputSource, factsRows, sessionFacts, type CapabilityRow, type SessionFacts } from "./capabilities.ts";
+import { HandTestLog, type HandEventType } from "../vrui/handTest.ts";
 import { CONSOLE_DIST, CONSOLE_DROP, CONSOLE_TILT, PANEL_H, PANEL_W, defaultRig, rigFromPose, type Rig } from "./placement.ts";
 import { createWorld } from "./world.ts";
 import { Shelves, type CardHit } from "./shelves.ts";
@@ -68,6 +70,10 @@ interface Pointer {
   px: { x: number; y: number } | undefined;
   card: CardHit | null;
   stick: StickState;
+  /** the hand test view's marker where the last select pointed */
+  clickMarker: THREE.Mesh;
+  /** three.js's hand space for this slot (joints appear when a hand connects) */
+  hand: THREE.XRHandSpace;
 }
 
 function listValue(l: Loadable<ListPage>): ListPage | undefined {
@@ -447,7 +453,17 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
       o.onPlay(sceneId, startSec);
     },
     infoRows,
+    handTest: () => handLog.view(),
+    onClearHandLog: () => {
+      handLog.clear(performance.now());
+      for (const p of pointers) p.clickMarker.visible = false;
+      ui.refresh();
+    },
   });
+  const handLog = new HandTestLog(2, 12, performance.now());
+  const handView = () => ui.state.view === "hands";
+  let handsPending = false;
+  let handsDrawn = 0;
 
   // --- pointers -----------------------------------------------------------
   const raycaster = new THREE.Raycaster();
@@ -493,6 +509,51 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
     shelves.pick(card.slot, card.scene);
   };
 
+  // --- hand test: joint dots, click markers, the event log ----------------
+  const handsRoot = new THREE.Group();
+  scene.add(handsRoot);
+  const jointGeo = new THREE.SphereGeometry(1, 10, 8);
+  const jointMat = new THREE.MeshBasicMaterial({ color: "#ffb347" });
+  const tipMat = new THREE.MeshBasicMaterial({ color: "#ff5a5a" });
+  const markerGeo = new THREE.SphereGeometry(0.012, 16, 12);
+  const markerHitMat = new THREE.MeshBasicMaterial({ color: "#4cd964", depthTest: false });
+  const markerMissMat = new THREE.MeshBasicMaterial({ color: "#ff3b30", depthTest: false });
+  const PINCH_TIPS = ["thumb-tip", "index-finger-tip"];
+  /** a dot on every joint three.js has made for the hand so far */
+  const dressHand = (hand: THREE.XRHandSpace) => {
+    for (const [name, joint] of Object.entries(hand.joints)) {
+      if (!joint || joint.userData.dot) continue;
+      const dot = new THREE.Mesh(jointGeo, PINCH_TIPS.includes(name) ? tipMat : jointMat);
+      joint.userData.dot = dot;
+      joint.add(dot);
+    }
+    for (const joint of Object.values(hand.joints)) {
+      const dot = joint?.userData.dot as THREE.Mesh | undefined;
+      if (dot && joint) dot.scale.setScalar(Math.max(0.004, joint.jointRadius ?? 0.008));
+    }
+  };
+  const tmpA = new THREE.Vector3();
+  const tmpB = new THREE.Vector3();
+  const pinchMm = (hand: THREE.XRHandSpace): number | null => {
+    const a = hand.joints["thumb-tip"];
+    const b = hand.joints["index-finger-tip"];
+    if (!a?.visible || !b?.visible) return null;
+    return a.getWorldPosition(tmpA).distanceTo(b.getWorldPosition(tmpB)) * 1000;
+  };
+  const targetText = (hit: Hit | null): string => {
+    if (!hit) return "nothing";
+    if (hit.card) return `cover: ${hit.card.scene.title}`;
+    if (hit.hud) return "HUD";
+    const w = hit.widget;
+    if (w && (w.kind === "button" || w.kind === "chip")) return `console: ${w.label}`;
+    if (w) return "console: slider";
+    return hit.px ? "console" : "video screen";
+  };
+  const logEvent = (i: number, p: Pointer, type: HandEventType, target = "") => {
+    handLog.event(i, p.source?.handedness ?? "?", type, target, performance.now());
+    if (handView()) ui.refresh();
+  };
+
   const pointers: Pointer[] = [0, 1].map((i) => {
     const ctrl = renderer.xr.getController(i);
     const ray = new THREE.Line(rayGeo, rayMat);
@@ -503,25 +564,46 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
     cursor.renderOrder = 10;
     scene.add(cursor);
     scene.add(ctrl);
-    const p: Pointer = { ctrl, source: null, ray, cursor, hovered: undefined, px: undefined, card: null, stick: { armed: true } };
+    const clickMarker = new THREE.Mesh(markerGeo, markerHitMat);
+    clickMarker.visible = false;
+    clickMarker.renderOrder = 11;
+    handsRoot.add(clickMarker);
+    const hand = renderer.xr.getHand(i);
+    handsRoot.add(hand);
+    const p: Pointer = { ctrl, source: null, ray, cursor, hovered: undefined, px: undefined, card: null, stick: { armed: true }, clickMarker, hand };
     ctrl.addEventListener("connected", (e: { data?: XRInputSource }) => {
       p.source = e.data ?? null;
       // gaze-style sources have no ray worth drawing at the eye
       ray.visible = p.source?.targetRayMode === "tracked-pointer" && !inFocus();
       updateFacts();
+      logEvent(i, p, "connected", p.source ? describeInputSource(p.source) : "");
     });
     ctrl.addEventListener("disconnected", () => {
+      logEvent(i, p, "disconnected");
       p.source = null;
       p.hovered = undefined;
       p.card = null;
       cursor.visible = false;
       updateFacts();
     });
+    for (const type of ["selectstart", "selectend", "squeezestart", "squeezeend"] as const) {
+      ctrl.addEventListener(type, () => logEvent(i, p, type, targetText(hitFor(p))));
+    }
     ctrl.addEventListener("select", () => {
       // fresh hit: a transient pointer may not have had a frame of hover yet
       const hit = hitFor(p);
       if (inFocus()) {
         if (hit?.hud && hit.px) hit.hud.select(hit.px.x, hit.px.y);
+        return;
+      }
+      if (handView()) {
+        logEvent(i, p, "select", targetText(hit));
+        // the marker: where the ray hit, or 1.5 m along it (red) when it hit nothing
+        clickMarker.material = hit ? markerHitMat : markerMissMat;
+        clickMarker.position.copy(hit ? hit.point : raycaster.ray.at(1.5, tmpA));
+        clickMarker.visible = true;
+        // covers are not picked here, so the test stays on screen; console buttons still work
+        if (hit?.widget) press(hit.widget, hit.px);
         return;
       }
       if (hit?.card) return pickCard(hit.card);
@@ -530,9 +612,10 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
       const w = hit ? hit.widget : p.hovered;
       if (w) press(w, hit ? hit.px : p.px);
     });
-    // while playing, grip hides / shows the console; otherwise it goes back
+    // while playing, grip hides / shows the console; otherwise it goes back (not on the hand test)
     ctrl.addEventListener("squeeze", () => {
       if (inFocus()) return;
+      if (handView()) return logEvent(i, p, "squeeze", targetText(hitFor(p)));
       if (player) setConsole(!panel.visible);
       else ui.back();
     });
@@ -603,6 +686,37 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
     const before = [...hovered];
     hovered.clear();
     let cardHover: CardHit | null = null;
+    const testing = handView();
+    handsRoot.visible = testing;
+    let handsChanged = handsPending;
+    pointers.forEach((p, i) => {
+      if (!testing) return;
+      const src = p.source;
+      const xrHand = src?.hand;
+      if (xrHand) dressHand(p.hand);
+      const joints = Object.values(p.hand.joints);
+      const pad = src?.gamepad;
+      const pressed = pad ? pad.buttons.flatMap((b, k) => (b.pressed ? [k] : [])) : null;
+      const hit = src && p.ctrl.visible ? hitFor(p) : null;
+      handsChanged =
+        handLog.sample(i, {
+          source: src ? describeInputSource(src) : null,
+          hand: !!xrHand,
+          jointsTracked: xrHand && p.hand.visible ? joints.filter((j) => j?.visible).length : 0,
+          jointsTotal: xrHand?.size ?? 0,
+          pinchMm: xrHand && p.hand.visible ? pinchMm(p.hand) : null,
+          buttonsPressed: pressed,
+          buttonCount: pad?.buttons.length ?? 0,
+          aim: !src ? "—" : !p.ctrl.visible ? "no ray pose" : targetText(hit),
+        }) || handsChanged;
+    });
+    // the console redraws at most 10 times a second for live values (events redraw at once)
+    handsPending = handsChanged;
+    if (handsChanged && t - handsDrawn >= 100) {
+      handsPending = false;
+      handsDrawn = t;
+      ui.refresh();
+    }
     for (const p of pointers) {
       if (!p.source || !p.ctrl.visible) {
         p.cursor.visible = false;

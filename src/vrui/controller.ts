@@ -9,6 +9,7 @@ import type { CapabilityRow } from "../xr/capabilities.ts";
 import { KEY_BACKSPACE, KEY_CLEAR, KEY_ENTER, layout, pageCount, type UiState } from "./layout.ts";
 import type { Loadable, ListPage } from "./layout.ts";
 import type { PlayerView } from "./playerLayout.ts";
+import type { HandTestView } from "./handTest.ts";
 import type { Action, PlayerCmd, View, Widget } from "./widgets.ts";
 
 export interface VrUiOptions {
@@ -30,6 +31,10 @@ export interface VrUiOptions {
   onRecenter(): void;
   /** rows for the XR info view, read when it is shown */
   infoRows(): CapabilityRow[];
+  /** the hand test view's state, read when it is shown */
+  handTest?(): HandTestView;
+  /** the hand test view's Clear log */
+  onClearHandLog?(): void;
   /** something visible changed: redraw */
   onChange(): void;
   /** where the query was left last time (kept across sessions by the caller) */
@@ -81,7 +86,8 @@ export class VrUi {
   widgets(): Widget[] {
     if (!this.widgetsCache) {
       const infoRows = this.state.view === "info" ? this.o.infoRows() : [];
-      this.widgetsCache = layout(this.state, { perPage: this.o.perPage, infoRows });
+      const hands = this.state.view === "hands" ? this.o.handTest?.() : undefined;
+      this.widgetsCache = layout(this.state, { perPage: this.o.perPage, infoRows, hands });
     }
     return this.widgetsCache;
   }
@@ -269,6 +275,9 @@ export class VrUi {
         return;
       case "exit":
         this.o.onExit();
+        return;
+      case "clearHandLog":
+        this.o.onClearHandLog?.();
         return;
     }
   }

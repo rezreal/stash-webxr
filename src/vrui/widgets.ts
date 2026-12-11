@@ -14,7 +14,7 @@ export interface Rect {
   h: number;
 }
 
-export type View = "home" | "detail" | "filters" | "search" | "info" | "player";
+export type View = "home" | "detail" | "filters" | "search" | "info" | "hands" | "player";
 
 /** the in-VR player's console controls */
 export type PlayerCmd =
@@ -45,6 +45,8 @@ export type Action =
   | { type: "recenter" }
   | { type: "retry" }
   | { type: "exit" }
+  /** the hand test view: forget its counts and events */
+  | { type: "clearHandLog" }
   | { type: "player"; cmd: PlayerCmd }
   /** leave the player for the scene's details */
   | { type: "stopPlayer" };

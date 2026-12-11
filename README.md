@@ -231,6 +231,27 @@ and interaction mode, input sources with their profiles), saved in
 localStorage. The same rows are in VR under **XR info**, live. **Copy
 readout** puts it all on the clipboard.
 
+### Hand test
+
+**Hand test** in the console's sidebar checks controllers and hand tracking
+in the headset. For each input source (two slots) it shows:
+
+- the source: handedness, target ray mode, `hand`, profile,
+- for a hand, how many of its joints are tracked, and the thumb-tip to
+  index-tip distance (under 2 cm reads as PINCHED),
+- whether select and squeeze are held, and how often each fired,
+- the gamepad's buttons, if the source has one,
+- what its ray is aiming at.
+
+A log below lists every `connected`, `disconnected`, `selectstart`,
+`select`, `selectend`, `squeezestart`, `squeeze` and `squeezeend` with the
+time and what the ray hit. In the room every tracked joint shows as a dot
+(the thumb and index tips in red). A marker shows where the last select
+pointed: green on a hit, red 1.5 m along the ray on a miss. If a hand is
+pinched but no `selectstart` arrived, the view says so in red, because then
+the browser is not reporting the pinch. On this view squeeze does not go
+back and a pinch on a cover only logs it. Console buttons still work.
+
 ## Contract for other plugins: `window.stashXR`
 
 Published at plugin load and announced with the window event

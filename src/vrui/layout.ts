@@ -12,6 +12,7 @@ import {
 } from "../stash/scenes.ts";
 import { CANVAS_H, CANVAS_W, type Action, type Rect, type View, type Widget } from "./widgets.ts";
 import { playerLayout, type PlayerView } from "./playerLayout.ts";
+import { handTestLayout, type HandTestView } from "./handTest.ts";
 
 export type Loadable<T> =
   | { status: "idle" }
@@ -26,7 +27,7 @@ export interface ListPage {
 
 export interface UiState {
   view: View;
-  /** where Back from detail / filters / search / info goes */
+  /** where Back from detail / filters / search / info / hands goes */
   previous: View;
   /** what the shelves show: list (library / continue / recent), search, sort, filters, page */
   query: SceneQuery;
@@ -45,6 +46,8 @@ export interface LayoutOptions {
   /** scenes per page (the shelves' capacity) */
   perPage: number;
   infoRows: CapabilityRow[];
+  /** the hand test view's state, while it is shown */
+  hands?: HandTestView;
 }
 
 const PAD = 24;
@@ -77,9 +80,10 @@ function sidebar(s: UiState): Widget[] {
   add(s.query.q ? `Search: ${s.query.q}` : "Search…", { type: "view", view: "search" }, s.view === "search");
   const n = filterCount(s.query);
   add(n ? `Filters (${n})` : "Filters…", { type: "view", view: "filters" }, s.view === "filters");
-  y = CANVAS_H - 32 - 3 * h - 2 * 14;
+  y = CANVAS_H - 32 - 4 * h - 3 * 14;
   add("Re-centre", { type: "recenter" });
   add("XR info", { type: "view", view: "info" }, s.view === "info");
+  add("Hand test", { type: "view", view: "hands" }, s.view === "hands");
   add("Exit VR", { type: "exit" });
   return out;
 }
@@ -325,6 +329,16 @@ function info(o: LayoutOptions): Widget[] {
 export function layout(s: UiState, o: LayoutOptions): Widget[] {
   if (s.view === "player" && s.player) return playerLayout(s.player);
   const content =
-    s.view === "detail" ? detail(s) : s.view === "filters" ? filters(s) : s.view === "search" ? search(s) : s.view === "info" ? info(o) : home(s, o);
+    s.view === "detail"
+      ? detail(s)
+      : s.view === "filters"
+        ? filters(s)
+        : s.view === "search"
+          ? search(s)
+          : s.view === "info"
+            ? info(o)
+            : s.view === "hands"
+              ? handTestLayout(o.hands ?? { slots: [], events: [] }, X0, X1)
+              : home(s, o);
   return [...sidebar(s), ...content];
 }

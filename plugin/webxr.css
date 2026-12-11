@@ -150,6 +150,12 @@ p.webxr-muted {
   gap: 1rem;
   background: rgba(0, 0, 0, 0.55);
 }
+.webxr-play-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+}
 .webxr-play-button {
   font-size: 2rem;
   font-weight: 600;

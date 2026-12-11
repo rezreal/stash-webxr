@@ -139,6 +139,10 @@ Decisions, and why:
   fullscreen video in SBS or SBS 180° while the scene's audio keeps playing.
   If it declines, or its video does not come up (no user activation left), you
   get the usual fullscreen or the **Play fullscreen** button.
+- **Out of the toasts' way.** The page-side pieces (the Enter VR dialog,
+  the Exit VR bar, notices, Play fullscreen, Back to VR) move below stash's
+  toasts at the top of the screen, or above those at the bottom, so neither
+  covers the other. They move back when the toasts go.
 - **Always a way out.** While a session runs, the page shows an **Exit VR**
   bar, and Escape or leaving the tab ends the session. These matter on desktop
   browsers with an emulator or PC VR runtime, where the page stays visible.

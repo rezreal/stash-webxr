@@ -1,8 +1,8 @@
-// The VR panel is one canvas (CANVAS_W x CANVAS_H px) shown on a flat quad.
+// The console panel is one canvas (CANVAS_W x CANVAS_H px) shown on a flat quad.
 // Each view is laid out as a flat list of widgets in canvas pixels; draw.ts
 // paints them and hit.ts finds the one under a pointer. Layout is pure, so
 // it is tested without a canvas or WebGL.
-import type { NamedCount, SceneSummary, Shelf } from "../stash/scenes.ts";
+import type { NamedCount } from "../stash/scenes.ts";
 
 export const CANVAS_W = 2048;
 export const CANVAS_H = 1152;
@@ -14,10 +14,9 @@ export interface Rect {
   h: number;
 }
 
-export type View = "browse" | "detail" | "filters" | "search" | "info";
+export type View = "home" | "detail" | "filters" | "search" | "info";
 
 export type Action =
-  | { type: "shelf"; shelf: Shelf }
   | { type: "view"; view: View }
   | { type: "open"; sceneId: string }
   | { type: "play"; sceneId: string; startSec: number }
@@ -38,7 +37,6 @@ export type Tone = "text" | "muted" | "accent" | "error";
 export type Widget =
   | { kind: "button"; rect: Rect; label: string; action: Action; active?: boolean; primary?: boolean; disabled?: boolean }
   | { kind: "chip"; rect: Rect; label: string; action: Action; active: boolean }
-  | { kind: "tile"; rect: Rect; scene: SceneSummary; action: Action }
   | { kind: "text"; rect: Rect; text: string; size: number; tone?: Tone; bold?: boolean; align?: "left" | "center" | "right"; maxLines?: number }
   | { kind: "image"; rect: Rect; url: string | null }
   | { kind: "field"; rect: Rect; text: string; placeholder: string }

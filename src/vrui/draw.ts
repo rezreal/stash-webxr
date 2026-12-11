@@ -1,25 +1,26 @@
-// Paints the widgets of a view onto the panel canvas. Thumbnails come from
-// an ImageCache that asks for a redraw when an image arrives. Calm palette:
-// dark translucent-looking panel, one accent colour, no pure white.
-import { formatDuration, stars } from "../stash/scenes.ts";
+// Paints the widgets of a view onto the console canvas. Images come from an
+// ImageCache that asks for a redraw when one arrives. Clinical palette to
+// match the room: pale grey-white surfaces, dark text, one cyan accent.
 import { CANVAS_H, CANVAS_W, type Rect, type Tone, type Widget } from "./widgets.ts";
 
 const C = {
-  panel: "#11161c",
-  panelEdge: "#2a3440",
-  side: "#0c1015",
-  button: "#1d2630",
-  buttonHover: "#2b3846",
-  active: "#24506e",
-  primary: "#2f7fb3",
-  primaryHover: "#3a95d0",
-  text: "#e8edf2",
-  muted: "#93a3b3",
-  accent: "#7cc4f0",
-  error: "#f08080",
-  disabled: "#55606b",
-  tileBg: "#0a0d11",
-  focus: "#7cc4f0",
+  panel: "#f2f5f7",
+  panelEdge: "#9fd8e8",
+  side: "#e5eaee",
+  button: "#dce3e9",
+  buttonHover: "#cbd7e0",
+  active: "#c4e7f1",
+  primary: "#0b9cc2",
+  primaryHover: "#0fb3dc",
+  onPrimary: "#ffffff",
+  text: "#1b2630",
+  muted: "#5c6c79",
+  accent: "#0a87aa",
+  error: "#b8352a",
+  disabled: "#a3afb9",
+  imageBg: "#d3dbe1",
+  field: "#ffffff",
+  focus: "#0ab4dc",
 };
 
 const FONT = `system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
@@ -134,7 +135,7 @@ function imageBox(ctx: CanvasRenderingContext2D, images: ImageCache, url: string
   ctx.save();
   roundRect(ctx, r, radius);
   ctx.clip();
-  ctx.fillStyle = C.tileBg;
+  ctx.fillStyle = C.imageBg;
   ctx.fillRect(r.x, r.y, r.w, r.h);
   const img = url ? images.get(url) : undefined;
   if (img) cover(ctx, img, r);
@@ -146,8 +147,12 @@ export function drawPanel(ctx: CanvasRenderingContext2D, widgets: readonly Widge
   ctx.fillStyle = C.panel;
   roundRect(ctx, { x: 0, y: 0, w: CANVAS_W, h: CANVAS_H }, 36);
   ctx.fill();
+  ctx.save();
+  roundRect(ctx, { x: 0, y: 0, w: CANVAS_W, h: CANVAS_H }, 36);
+  ctx.clip();
   ctx.fillStyle = C.side;
   ctx.fillRect(0, 0, 368, CANVAS_H);
+  ctx.restore();
   ctx.strokeStyle = C.panelEdge;
   ctx.lineWidth = 6;
   roundRect(ctx, { x: 3, y: 3, w: CANVAS_W - 6, h: CANVAS_H - 6 }, 34);
@@ -168,7 +173,7 @@ export function drawPanel(ctx: CanvasRenderingContext2D, widgets: readonly Widge
         }
         const size = Math.min(36, Math.floor(w.rect.h * 0.42));
         text(ctx, w.label, { x: w.rect.x + 20, y: w.rect.y, w: w.rect.w - 40, h: w.rect.h }, size, {
-          color: w.disabled ? C.disabled : C.text,
+          color: w.disabled ? C.disabled : w.primary ? C.onPrimary : C.text,
           align: "center",
           middle: true,
           bold: !!w.primary,
@@ -184,39 +189,11 @@ export function drawPanel(ctx: CanvasRenderingContext2D, widgets: readonly Widge
           ctx.lineWidth = 4;
           ctx.stroke();
         }
-        text(ctx, w.label, { x: w.rect.x + 18, y: w.rect.y, w: w.rect.w - 36, h: w.rect.h }, 28, { align: "center", middle: true });
-        break;
-      }
-      case "tile": {
-        const { rect, scene } = w;
-        const captionH = 58;
-        const img = { x: rect.x, y: rect.y, w: rect.w, h: rect.h - captionH };
-        imageBox(ctx, images, scene.screenshot, img, 16);
-        const dur = formatDuration(scene.durationSec);
-        if (dur) {
-          ctx.font = `600 24px ${FONT}`;
-          const tw = ctx.measureText(dur).width + 20;
-          ctx.fillStyle = "rgba(0,0,0,0.65)";
-          roundRect(ctx, { x: img.x + img.w - tw - 10, y: img.y + img.h - 44, w: tw, h: 34 }, 8);
-          ctx.fill();
-          text(ctx, dur, { x: img.x + img.w - tw - 10, y: img.y + img.h - 44, w: tw, h: 34 }, 24, { align: "center", middle: true });
-        }
-        if (scene.resumeSec > 0 && scene.durationSec) {
-          const f = Math.min(1, scene.resumeSec / scene.durationSec);
-          ctx.fillStyle = "rgba(0,0,0,0.5)";
-          ctx.fillRect(img.x, img.y + img.h - 8, img.w, 8);
-          ctx.fillStyle = C.accent;
-          ctx.fillRect(img.x, img.y + img.h - 8, img.w * f, 8);
-        }
-        const rating = stars(scene.rating100);
-        text(ctx, scene.title, { x: rect.x + 4, y: rect.y + rect.h - captionH + 6, w: rect.w - (rating ? 130 : 8), h: 40 }, 28);
-        if (rating) text(ctx, rating, { x: rect.x + rect.w - 126, y: rect.y + rect.h - captionH + 6, w: 122, h: 40 }, 22, { color: C.accent, align: "right" });
-        if (hover) {
-          ctx.strokeStyle = C.focus;
-          ctx.lineWidth = 6;
-          roundRect(ctx, img, 16);
-          ctx.stroke();
-        }
+        text(ctx, w.label, { x: w.rect.x + 18, y: w.rect.y, w: w.rect.w - 36, h: w.rect.h }, 28, {
+          align: "center",
+          middle: true,
+          color: w.active ? C.onPrimary : C.text,
+        });
         break;
       }
       case "text":
@@ -226,7 +203,7 @@ export function drawPanel(ctx: CanvasRenderingContext2D, widgets: readonly Widge
         imageBox(ctx, images, w.url, w.rect, 20);
         break;
       case "field": {
-        ctx.fillStyle = C.tileBg;
+        ctx.fillStyle = C.imageBg;
         roundRect(ctx, w.rect, 18);
         ctx.fill();
         ctx.strokeStyle = C.accent;

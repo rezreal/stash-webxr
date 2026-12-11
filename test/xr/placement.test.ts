@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { PANEL_H, PANEL_W, headingYaw, placeInFront, screenOf } from "../../src/xr/placement.ts";
+import { PANEL_H, PANEL_W, headingYaw, rigFromPose } from "../../src/xr/placement.ts";
 import { pageStep } from "../../src/xr/stick.ts";
 
 const close = (a: number, b: number, eps = 1e-9) => assert.ok(Math.abs(a - b) < eps, `${a} != ${b}`);
@@ -23,23 +23,17 @@ describe("panel placement", () => {
     close(headingYaw(q), yaw, 1e-9);
   });
 
-  it("stands `distance` ahead, a little below the eyes, facing the viewer", () => {
-    const head = { x: 1, y: 1.6, z: 2 };
-    const p = placeInFront(head, yawQuat(Math.PI / 2), 2); // looking down -X
-    close(p.centre.x, -1);
-    close(p.centre.z, 2);
-    close(p.centre.y, 1.48);
-    const s = screenOf(p);
-    // normal = right x up must point back at the head
-    const n = { x: s.right.y * s.up.z - s.right.z * s.up.y, y: s.right.z * s.up.x - s.right.x * s.up.z, z: s.right.x * s.up.y - s.right.y * s.up.x };
-    const toHead = { x: head.x - s.origin.x, y: 0, z: head.z - s.origin.z };
-    assert.ok(n.x * toHead.x + n.z * toHead.z > 0);
-    close(Math.hypot(s.right.x, s.right.y, s.right.z), 1);
-    assert.equal(s.widthM, PANEL_W);
-    assert.deepEqual(s.viewport, { width: 2048, height: 1152 });
-    close(s.heightM / s.widthM, PANEL_H / PANEL_W);
-    // right points to the viewer's right: looking down -X, right is -Z
-    close(s.right.z, -1);
+  it("puts the rig under the head, turned to its heading, eyes clamped to a sane height", () => {
+    const r = rigFromPose({ x: 1, y: 1.65, z: 2 }, yawQuat(Math.PI / 2), 0);
+    assert.deepEqual([r.x, r.z, r.floorY], [1, 2, 0]);
+    close(r.yaw, Math.PI / 2);
+    close(r.eye, 1.65);
+    assert.equal(rigFromPose({ x: 0, y: 0.1, z: 0 }, yawQuat(0), 0).eye, 0.9, "head on the floor (bad tracking)");
+    assert.equal(rigFromPose({ x: 0, y: 0, z: 0 }, yawQuat(0), -1.5).eye, 1.5, "local space: floor assumed 1.5 m down");
+  });
+
+  it("the console is a 16:9 panel", () => {
+    close(PANEL_H / PANEL_W, 9 / 16);
   });
 });
 

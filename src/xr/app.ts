@@ -1,11 +1,14 @@
 // The immersive app: three.js renderer on the session the main bundle
-// requested, the room (world.ts), the panel (one canvas texture on a flat
-// quad, drawn by vrui/), and pointing: every input source's target ray -
-// tracked controllers and hands alike - hovers the panel; select (trigger,
-// pinch) activates, squeeze goes back, the thumbstick pages.
+// requested, and the library room - the hall (world.ts), the shelves of
+// cover cards (shelves.ts) and the console panel (one canvas texture on a
+// tilted quad, drawn by vrui/). Pointing: every input source's target ray -
+// tracked controllers and hands alike - hovers cards and console; select
+// (trigger, pinch) picks a cover or presses a console button, squeeze goes
+// back, the thumbstick turns the library's pages.
 //
 // three.js's world space IS the session's reference space (the scene root is
-// never transformed), so panel coordinates go to window.stashXR unchanged.
+// never transformed); the room hangs off a rig placed under the viewer, and
+// window.stashXR.screen() reads the console's world transform.
 import * as THREE from "three";
 import { VrUi } from "../vrui/controller.ts";
 import { ImageCache, drawPanel } from "../vrui/draw.ts";
@@ -13,12 +16,16 @@ import { CANVAS_H, CANVAS_W, hitTest, uvToCanvas, type Widget } from "../vrui/wi
 import type { SceneQuery } from "../stash/scenes.ts";
 import type { RunningApp, StartOptions } from "./api.ts";
 import { factsRows, sessionFacts, type CapabilityRow, type SessionFacts } from "./capabilities.ts";
-import { PANEL_H, PANEL_W, defaultPlacement, placeInFront, screenOf, type Placement } from "./placement.ts";
+import { CONSOLE_DIST, CONSOLE_DROP, CONSOLE_TILT, PANEL_H, PANEL_W, defaultRig, rigFromPose, type Rig } from "./placement.ts";
 import { createWorld } from "./world.ts";
+import { Shelves, type CardHit } from "./shelves.ts";
+import { capacity } from "../room/shelfLayout.ts";
+import type { StashXRScreen } from "../contract.ts";
+import { pageCount, type ListPage, type Loadable } from "../vrui/layout.ts";
 import { pageStep, type StickState } from "./stick.ts";
 import { firstPoseWatchdog } from "./escape.ts";
 
-/** where the grid was left, so re-entering VR after a scene comes back to it */
+/** where the library was left, so re-entering VR after a scene comes back to it */
 let lastQuery: SceneQuery | undefined;
 
 async function pickReferenceSpace(session: XRSession): Promise<"local-floor" | "local"> {
@@ -38,11 +45,18 @@ interface Pointer {
   ray: THREE.Line;
   cursor: THREE.Mesh;
   hovered: Widget | undefined;
+  card: CardHit | null;
   stick: StickState;
 }
 
+const SHELF_SIZE = 12;
+
+function listValue(l: Loadable<ListPage>): ListPage | undefined {
+  return "value" in l ? l.value : undefined;
+}
+
 export async function startApp(o: StartOptions): Promise<RunningApp> {
-  const { session, control, settings } = o;
+  const { session, control } = o;
   const refType = await pickReferenceSpace(session);
 
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: "high-performance" });
@@ -59,10 +73,19 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
   const floorY = refType === "local-floor" ? 0 : -1.5;
 
   const scene = new THREE.Scene();
+  scene.background = new THREE.Color("#e8edf0");
   const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 200);
   scene.add(camera);
-  const world = createWorld(floorY);
-  scene.add(world.group);
+
+  // rig: at the floor under the viewer, turned to their heading; `eyes` is at eye height
+  const rigGroup = new THREE.Group();
+  const eyes = new THREE.Group();
+  rigGroup.add(eyes);
+  scene.add(rigGroup);
+  const world = createWorld();
+  rigGroup.add(world.group);
+  const shelves = new Shelves(renderer.capabilities.getMaxAnisotropy());
+  eyes.add(shelves.group);
 
   // --- panel -------------------------------------------------------------
   const canvas = document.createElement("canvas");
@@ -75,23 +98,48 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
   texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
   const panelMat = new THREE.MeshBasicMaterial({ map: texture, transparent: true, toneMapped: false });
   const panel = new THREE.Mesh(new THREE.PlaneGeometry(PANEL_W, PANEL_H), panelMat);
-  scene.add(panel);
+  panel.position.set(0, -CONSOLE_DROP, -CONSOLE_DIST);
+  panel.rotation.set(-CONSOLE_TILT, 0, 0);
+  eyes.add(panel);
+  // a thin stand under the console, so it reads as an object in the room
+  const standMat = new THREE.MeshLambertMaterial({ color: "#f3f6f8" });
+  const standGeo = new THREE.BoxGeometry(0.06, 1, 0.06);
+  const stand = new THREE.Mesh(standGeo, standMat);
+  eyes.add(stand);
 
-  let placement: Placement = defaultPlacement(floorY, settings.panelDistance);
-  let placedFromPose = false;
-  const applyPlacement = (p: Placement) => {
-    placement = p;
-    panel.position.set(p.centre.x, p.centre.y, p.centre.z);
-    panel.rotation.set(0, p.yaw, 0);
-    panel.updateMatrixWorld(true);
+  const applyRig = (r: Rig) => {
+    rigGroup.position.set(r.x, r.floorY, r.z);
+    rigGroup.rotation.set(0, r.yaw, 0);
+    eyes.position.y = r.eye;
+    // stand from the floor to the console's lower edge
+    const bottom = r.eye - CONSOLE_DROP - (PANEL_H / 2) * Math.cos(CONSOLE_TILT);
+    stand.scale.y = Math.max(0.05, bottom);
+    stand.position.set(0, -r.eye + bottom / 2, -CONSOLE_DIST + 0.05);
+    rigGroup.updateMatrixWorld(true);
   };
-  applyPlacement(placement);
+  applyRig(defaultRig(floorY));
+  let placedFromPose = false;
 
   let lastPose: XRViewerPose | undefined;
   const recenter = () => {
     if (!lastPose) return;
     const { position: pp, orientation: q } = lastPose.transform;
-    applyPlacement(placeInFront({ x: pp.x, y: pp.y, z: pp.z }, { x: q.x, y: q.y, z: q.z, w: q.w }, settings.panelDistance));
+    applyRig(rigFromPose({ x: pp.x, y: pp.y, z: pp.z }, { x: q.x, y: q.y, z: q.z, w: q.w }, floorY));
+  };
+
+  const screen = (): StashXRScreen => {
+    panel.updateMatrixWorld(true);
+    const e = panel.matrixWorld.elements;
+    const right = new THREE.Vector3(e[0], e[1], e[2]).normalize();
+    const up = new THREE.Vector3(e[4], e[5], e[6]).normalize();
+    return {
+      origin: { x: e[12]!, y: e[13]!, z: e[14]! },
+      right: { x: right.x, y: right.y, z: right.z },
+      up: { x: up.x, y: up.y, z: up.z },
+      widthM: PANEL_W,
+      heightM: PANEL_H,
+      viewport: { width: CANVAS_W, height: CANVAS_H },
+    };
   };
 
   // --- facts for the readout --------------------------------------------
@@ -112,11 +160,16 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
   let dirty = true;
   const images = new ImageCache(() => (dirty = true));
   let ending = false;
+  const libraryPerPage = capacity("library");
   const ui = new VrUi({
     source: o.source,
-    perPage: settings.perPage,
+    perPage: libraryPerPage,
+    shelfSize: SHELF_SIZE,
     initialQuery: lastQuery,
-    onChange: () => (dirty = true),
+    onChange: () => {
+      dirty = true;
+      syncShelves = true;
+    },
     onRecenter: recenter,
     onExit: () => void endSession(),
     onPlay: (sceneId, startSec) => {
@@ -136,15 +189,23 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
   const cursorGeo = new THREE.RingGeometry(0.008, 0.016, 24);
   const cursorMat = new THREE.MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0.9, depthTest: false });
 
-  const hitFor = (p: Pointer): { widget: Widget | undefined; point: THREE.Vector3 } | null => {
+  /** what the pointer's ray hits first: a console widget (or the console itself) or a cover card */
+  const hitFor = (p: Pointer): { widget: Widget | undefined; card: CardHit | null; point: THREE.Vector3 } | null => {
     p.ctrl.updateMatrixWorld(true);
     tmpMat.identity().extractRotation(p.ctrl.matrixWorld);
     raycaster.ray.origin.setFromMatrixPosition(p.ctrl.matrixWorld);
     raycaster.ray.direction.set(0, 0, -1).applyMatrix4(tmpMat);
-    const hit = raycaster.intersectObject(panel, false)[0];
-    if (!hit?.uv) return null;
-    const px = uvToCanvas(hit.uv.x, hit.uv.y);
-    return { widget: px ? hitTest(ui.widgets(), px.x, px.y) : undefined, point: hit.point };
+    const onPanel = raycaster.intersectObject(panel, false)[0];
+    const card = shelves.raycast(raycaster);
+    if (card && (!onPanel || card.distance < onPanel.distance)) return { widget: undefined, card, point: card.point };
+    if (!onPanel?.uv) return null;
+    const px = uvToCanvas(onPanel.uv.x, onPanel.uv.y);
+    return { widget: px ? hitTest(ui.widgets(), px.x, px.y) : undefined, card: null, point: onPanel.point };
+  };
+
+  const pickCard = (card: CardHit) => {
+    ui.act({ type: "open", sceneId: card.scene.id });
+    shelves.pick(card.slot, card.scene);
   };
 
   const pointers: Pointer[] = [0, 1].map((i) => {
@@ -157,7 +218,7 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
     cursor.renderOrder = 10;
     scene.add(cursor);
     scene.add(ctrl);
-    const p: Pointer = { ctrl, source: null, ray, cursor, hovered: undefined, stick: { armed: true } };
+    const p: Pointer = { ctrl, source: null, ray, cursor, hovered: undefined, card: null, stick: { armed: true } };
     ctrl.addEventListener("connected", (e: { data?: XRInputSource }) => {
       p.source = e.data ?? null;
       // gaze-style sources have no ray worth drawing at the eye
@@ -167,12 +228,15 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
     ctrl.addEventListener("disconnected", () => {
       p.source = null;
       p.hovered = undefined;
+      p.card = null;
       cursor.visible = false;
       updateFacts();
     });
     ctrl.addEventListener("select", () => {
       // fresh hit: a transient pointer may not have had a frame of hover yet
-      const w = hitFor(p)?.widget ?? p.hovered;
+      const hit = hitFor(p);
+      if (hit?.card) return pickCard(hit.card);
+      const w = hit ? hit.widget : p.hovered;
       if (w && "action" in w) ui.act(w.action);
     });
     ctrl.addEventListener("squeeze", () => ui.back());
@@ -191,6 +255,22 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
   // --- loop ---------------------------------------------------------------
   const hovered = new Set<Widget>();
   let lastT = 0;
+  let syncShelves = true;
+  let lastSec = 0;
+  const updateShelves = () => {
+    const st = ui.state;
+    const lib = listValue(st.list);
+    const pages = lib ? pageCount(lib.count, libraryPerPage) : 1;
+    const libLabel =
+      st.list.status === "error" ? "LIBRARY · COULD NOT LOAD" : !lib ? "LIBRARY" : lib.count === 0 ? "LIBRARY · NO MATCHES" : `LIBRARY · PAGE ${Math.min(st.query.page, pages)} / ${pages}`;
+    shelves.setBay("library", st.list.status === "ready" ? lib!.scenes : st.list.status === "error" ? [] : null, libLabel);
+    const cont = listValue(st.continueList);
+    shelves.setBay("continue", cont?.scenes ?? null, cont && cont.count === 0 ? "CONTINUE WATCHING · NOTHING YET" : "CONTINUE WATCHING");
+    const rec = listValue(st.recentList);
+    shelves.setBay("recent", rec?.scenes ?? null, rec && rec.count === 0 ? "RECENTLY PLAYED · NOTHING YET" : "RECENTLY PLAYED");
+    // the picked cover goes back when the details close
+    if (ui.openSceneId() === null || ui.openSceneId() !== shelves.pickedSceneId()) shelves.release();
+  };
   const fail = (message: string) => {
     if (ending) return;
     console.error(`[webxr] ${message}`);
@@ -228,25 +308,30 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
 
     const before = [...hovered];
     hovered.clear();
+    let cardHover: CardHit | null = null;
     for (const p of pointers) {
       if (!p.source || !p.ctrl.visible) {
         p.cursor.visible = false;
+        p.card = null;
         continue;
       }
       const hit = hitFor(p);
       if (hit) {
         p.cursor.visible = true;
         p.cursor.position.copy(hit.point);
-        p.cursor.quaternion.copy(panel.quaternion);
+        p.cursor.lookAt(raycaster.ray.origin);
         p.ray.scale.z = Math.max(0.05, raycaster.ray.origin.distanceTo(hit.point));
       } else {
         p.cursor.visible = false;
-        p.ray.scale.z = 5;
+        p.ray.scale.z = 6;
       }
-      if (hit?.widget !== p.hovered) {
-        p.hovered = hit?.widget;
-        if (p.hovered) pulse(p.source);
+      const card = hit?.card ?? null;
+      if (hit?.widget !== p.hovered || card?.scene.id !== p.card?.scene.id) {
+        if (hit?.widget || card) pulse(p.source);
       }
+      p.hovered = hit?.widget;
+      p.card = card;
+      if (card) cardHover = card;
       if (p.hovered) hovered.add(p.hovered);
       const axes = p.source.gamepad?.axes;
       if (axes) {
@@ -255,13 +340,21 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
       }
     }
     if (before.length !== hovered.size || before.some((w) => !hovered.has(w))) dirty = true;
+    shelves.setHovered(cardHover);
+    if (syncShelves) {
+      syncShelves = false;
+      updateShelves();
+    }
 
     if (dirty) {
       dirty = false;
       drawPanel(ctx, ui.widgets(), hovered, images);
       texture.needsUpdate = true;
     }
-    world.update(t / 1000);
+    const sec = t / 1000;
+    shelves.update(sec, lastSec ? Math.min(0.1, sec - lastSec) : 0);
+    lastSec = sec;
+    world.update(sec);
     renderer.render(scene, camera);
   };
 
@@ -280,6 +373,9 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
     // after three's own sessionend handling
     setTimeout(() => {
       world.dispose();
+      shelves.dispose();
+      standGeo.dispose();
+      standMat.dispose();
       panel.geometry.dispose();
       panelMat.dispose();
       texture.dispose();
@@ -303,7 +399,7 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
     await ended;
   }
 
-  control.setScreen(() => screenOf(placement));
+  control.setScreen(screen);
   control.setSession(session, refSpace);
   o.onFacts(facts);
   ui.start();

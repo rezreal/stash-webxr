@@ -13,6 +13,7 @@ function make(total = 40, extra: Partial<ConstructorParameters<typeof VrUi>[0]> 
   const ui = new VrUi({
     source: f.source,
     perPage: 12,
+    shelfSize: 12,
     onPlay: (id, t) => played.push([id, t]),
     onExit: () => exits++,
     onRecenter: () => recenters++,
@@ -24,14 +25,24 @@ function make(total = 40, extra: Partial<ConstructorParameters<typeof VrUi>[0]> 
   return { ui, f, played, counts: () => ({ changes, exits, recenters }) };
 }
 
-describe("VR browser controller", () => {
+describe("VR library controller", () => {
+  it("loads the library page and both shelves at start", async () => {
+    const { ui, f } = make(30);
+    ui.start();
+    await tick();
+    assert.deepEqual(f.queries.map((q) => q.shelf).sort(), ["continue", "library", "recent"]);
+    assert.equal(ui.state.continueList.status, "ready");
+    assert.equal(ui.state.recentList.status, "ready");
+    assert.equal(ui.state.view, "home");
+  });
+
   it("loads the first page, pages with the stick and buttons within bounds", async () => {
     const { ui, f } = make(30);
     ui.start();
     await tick();
     assert.equal(ui.state.list.status, "ready");
     ui.page(-1);
-    assert.equal(f.queries.length, 1, "no page 0");
+    assert.equal(f.queries.filter((q) => q.shelf === "library").length, 1, "no page 0");
     ui.page(1);
     ui.act({ type: "page", delta: 1 });
     await tick();
@@ -49,10 +60,12 @@ describe("VR browser controller", () => {
     assert.equal(ui.state.view, "detail");
     await tick();
     assert.equal(ui.state.detail.status, "ready");
+    assert.equal(ui.openSceneId(), "3");
     ui.act({ type: "play", sceneId: "3", startSec: 42 });
     assert.deepEqual(played, [["3", 42]]);
     ui.back();
-    assert.equal(ui.state.view, "browse");
+    assert.equal(ui.state.view, "home");
+    assert.equal(ui.openSceneId(), null);
     ui.act({ type: "open", sceneId: "404" });
     await tick();
     assert.equal(ui.state.detail.status, "error");
@@ -62,7 +75,6 @@ describe("VR browser controller", () => {
     const { ui, f } = make();
     ui.start();
     await tick();
-    ui.act({ type: "shelf", shelf: "recent" });
     ui.page(1);
     ui.act({ type: "view", view: "search" });
     for (const k of ["s", "u", "x"]) ui.act({ type: "key", key: k });
@@ -71,7 +83,7 @@ describe("VR browser controller", () => {
     assert.equal(ui.state.draftQ, "sun");
     ui.act({ type: "key", key: "enter" });
     await tick();
-    assert.equal(ui.state.view, "browse");
+    assert.equal(ui.state.view, "home");
     const last = f.queries.at(-1)!;
     assert.equal(last.q, "sun");
     assert.equal(last.shelf, "library");
@@ -81,7 +93,7 @@ describe("VR browser controller", () => {
     ui.act({ type: "key", key: "clear" });
     assert.equal(ui.state.draftQ, "");
     ui.back();
-    assert.equal(ui.state.view, "browse");
+    assert.equal(ui.state.view, "home");
     assert.equal(ui.state.query.q, "sun", "back does not apply the draft");
   });
 
@@ -118,6 +130,17 @@ describe("VR browser controller", () => {
     assert.equal(ui.state.query.randomSeed, 50_000_001, "seeded when random came round");
   });
 
+  it("the thumbstick turns library pages from any view", async () => {
+    const { ui } = make(40);
+    ui.start();
+    await tick();
+    ui.act({ type: "open", sceneId: "1" });
+    ui.page(1);
+    await tick();
+    assert.equal(ui.state.query.page, 2);
+    assert.equal(ui.state.view, "detail");
+  });
+
   it("a slow older page does not overwrite a newer one", async () => {
     const { ui, f } = make(100);
     ui.start();
@@ -132,6 +155,7 @@ describe("VR browser controller", () => {
     assert.equal(ui.state.list.status, "ready");
     const scenes = ui.state.list.status === "ready" ? ui.state.list.value.scenes : [];
     assert.equal(scenes[0]!.id, "25");
+    assert.equal(f.queries.filter((q) => q.shelf === "library").at(-1)!.page, 3);
   });
 
   it("jumps back to the last page when the result shrank under the current page", async () => {

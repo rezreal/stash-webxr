@@ -17,7 +17,7 @@ export function fakeSource(total = 40) {
   const source: SceneSource = {
     async findScenes(q, perPage) {
       queries.push(q);
-      if (hold) await hold;
+      if (hold && q.shelf === "library") await hold;
       const start = (q.page - 1) * perPage;
       const n = Math.max(0, Math.min(perPage, total - start));
       return { count: total, scenes: Array.from({ length: n }, (_, i) => summary(start + i + 1)) };

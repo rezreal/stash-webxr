@@ -1,14 +1,21 @@
-// The VR browser's state and behaviour, independent of three.js and canvas:
-// actions in (from a pointer's select, the thumbstick, squeeze), state and
-// widgets out, data from a SceneSource. Tested with a fake source.
-import { DEFAULT_QUERY, SORT_ORDER, type SceneQuery, type SceneSource } from "../stash/scenes.ts";
+// The VR library's state and behaviour, independent of three.js and canvas:
+// actions in (a pointer's select on the console or on a cover, the
+// thumbstick, squeeze), state and console widgets out, data from a
+// SceneSource. Three lists feed the shelves: the library page (search, sort,
+// filters, page), Continue watching and Recently played. Tested with a fake
+// source.
+import { DEFAULT_QUERY, SORT_ORDER, type SceneQuery, type SceneSource, type Shelf } from "../stash/scenes.ts";
 import type { CapabilityRow } from "../xr/capabilities.ts";
 import { KEY_BACKSPACE, KEY_CLEAR, KEY_ENTER, layout, pageCount, type UiState } from "./layout.ts";
+import type { Loadable, ListPage } from "./layout.ts";
 import type { Action, View, Widget } from "./widgets.ts";
 
 export interface VrUiOptions {
   source: SceneSource;
+  /** library scenes per page: what the library shelves hold */
   perPage: number;
+  /** scenes on the Continue watching / Recently played shelves */
+  shelfSize: number;
   /** Play / Resume / a marker: leave VR and play */
   onPlay(sceneId: string, startSec: number): void;
   onExit(): void;
@@ -40,11 +47,13 @@ export class VrUi {
     this.o = o;
     const query = { ...(o.initialQuery ?? DEFAULT_QUERY) };
     this.state = {
-      view: "browse",
-      previous: "browse",
-      query,
+      view: "home",
+      previous: "home",
+      query: { ...query, shelf: "library" },
       draftQ: query.q,
       list: { status: "idle" },
+      continueList: { status: "idle" },
+      recentList: { status: "idle" },
       detail: { status: "idle" },
       tags: { status: "idle" },
       performers: { status: "idle" },
@@ -54,6 +63,8 @@ export class VrUi {
   /** first load; call once */
   start(): void {
     void this.loadList();
+    void this.loadShelf("continue");
+    void this.loadShelf("recent");
     // names for the filter summary line, and the filter view is instant later
     void this.loadNamed("tags");
     void this.loadNamed("performers");
@@ -89,7 +100,7 @@ export class VrUi {
 
   private go(view: View): void {
     if (view === this.state.view) return;
-    const previous = this.state.view === "browse" || this.state.view === "detail" ? this.state.view : this.state.previous;
+    const previous = this.state.view === "home" || this.state.view === "detail" ? this.state.view : this.state.previous;
     this.set({ view, previous });
   }
 
@@ -120,6 +131,23 @@ export class VrUi {
     }
   }
 
+  private async loadShelf(shelf: Exclude<Shelf, "library">): Promise<void> {
+    const key = shelf === "continue" ? "continueList" : "recentList";
+    this.set({ [key]: { status: "loading" } } as Partial<UiState>);
+    try {
+      const value = await this.o.source.findScenes({ ...DEFAULT_QUERY, shelf }, this.o.shelfSize);
+      this.set({ [key]: { status: "ready", value } } as Partial<UiState>);
+    } catch (err) {
+      this.set({ [key]: { status: "error", error: errorText(err) } } as Partial<UiState>);
+    }
+  }
+
+  /** the scene id currently open in the detail view, if any */
+  openSceneId(): string | null {
+    return this.state.view === "detail" ? this.openId : null;
+  }
+  private openId: string | null = null;
+
   private async loadDetail(id: string): Promise<void> {
     const token = ++this.detailToken;
     this.set({ detail: { status: "loading" } });
@@ -148,11 +176,6 @@ export class VrUi {
   /** a pointer selected a widget's action */
   act(a: Action): void {
     switch (a.type) {
-      case "shelf":
-        this.go("browse");
-        if (a.shelf !== this.state.query.shelf) this.setQuery({ shelf: a.shelf });
-        else if (this.state.list.status === "error") void this.loadList();
-        return;
       case "view":
         if (a.view === "search") this.set({ draftQ: this.state.query.q });
         if (a.view === "filters") {
@@ -162,6 +185,7 @@ export class VrUi {
         this.go(a.view);
         return;
       case "open":
+        this.openId = a.sceneId;
         this.go("detail");
         void this.loadDetail(a.sceneId);
         return;
@@ -220,15 +244,13 @@ export class VrUi {
     else if (k === KEY_CLEAR) this.set({ draftQ: "" });
     else if (k === KEY_ENTER) {
       const q = d.trim();
-      // a search always lands in the whole library
-      this.set({ view: "browse", previous: "browse" });
-      this.setQuery({ q, shelf: "library" });
+      this.set({ view: "home", previous: "home" });
+      this.setQuery({ q });
     } else if (d.length < MAX_QUERY) this.set({ draftQ: d + k });
   }
 
-  /** thumbstick / Previous / Next */
+  /** thumbstick / Previous / Next: the library shelves' page, from any view */
   page(delta: number): void {
-    if (this.state.view !== "browse") return;
     const value = "value" in this.state.list ? this.state.list.value : undefined;
     const pages = value ? pageCount(value.count, this.o.perPage) : 1;
     const page = Math.min(pages, Math.max(1, this.state.query.page + delta));
@@ -238,8 +260,8 @@ export class VrUi {
   /** Back button / squeeze */
   back(): void {
     const v = this.state.view;
-    if (v === "browse") return;
-    if (v === "detail") this.set({ view: "browse", previous: "browse" });
-    else this.set({ view: this.state.previous === v ? "browse" : this.state.previous, previous: "browse" });
+    if (v === "home") return;
+    if (v === "detail") this.set({ view: "home", previous: "home" });
+    else this.set({ view: this.state.previous === v ? "home" : this.state.previous, previous: "home" });
   }
 }

@@ -1,17 +1,19 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { DEFAULT_QUERY } from "../../src/stash/scenes.ts";
-import { KEY_ROWS, X0, X1, gridRects, layout, type UiState } from "../../src/vrui/layout.ts";
+import { KEY_ROWS, layout, type UiState } from "../../src/vrui/layout.ts";
 import { CANVAS_H, CANVAS_W, hitTest, uvToCanvas, type Rect, type Widget } from "../../src/vrui/widgets.ts";
 import { detail, summary } from "./fakes.ts";
 
 function state(p: Partial<UiState> = {}): UiState {
   return {
-    view: "browse",
-    previous: "browse",
+    view: "home",
+    previous: "home",
     query: { ...DEFAULT_QUERY },
     draftQ: "",
     list: { status: "ready", value: { count: 30, scenes: Array.from({ length: 12 }, (_, i) => summary(i + 1)) } },
+    continueList: { status: "ready", value: { count: 3, scenes: [] } },
+    recentList: { status: "loading" },
     detail: { status: "idle" },
     tags: { status: "ready", value: [{ id: "t1", name: "Beach", count: 1 }] },
     performers: { status: "ready", value: [{ id: "p1", name: "Ann", count: 1 }] },
@@ -40,41 +42,33 @@ describe("panel geometry", () => {
     assert.equal(uvToCanvas(1.1, 0.5), undefined);
   });
 
-  for (const perPage of [8, 12, 16]) {
-    it(`grid of ${perPage} fits the content area without overlap`, () => {
-      const rects = gridRects(perPage);
-      assert.equal(rects.length, perPage);
-      for (const r of rects) assert.ok(r.x >= X0 && r.x + r.w <= X1 + 0.001 && r.y >= 140 && r.y + r.h <= 1041);
-      for (let i = 0; i < rects.length; i++) for (let j = i + 1; j < rects.length; j++) assert.ok(!overlap(rects[i]!, rects[j]!));
-    });
-  }
 });
 
 describe("views", () => {
-  it("browse: a tile per scene opening it, paging, sort; hit test finds them", () => {
+  it("home: page controls, sort, shelf counts; disabled buttons are not hit", () => {
     const ws = layout(state(), opts);
     assertSane(ws);
-    const tiles = ws.filter((w) => w.kind === "tile");
-    assert.equal(tiles.length, 12);
-    const [x, y] = centre(tiles[4]!.rect);
-    assert.deepEqual((hitTest(ws, x, y) as { action: unknown }).action, { type: "open", sceneId: "5" });
     const prev = ws.find((w) => w.kind === "button" && w.label.includes("Previous"));
     assert.equal(prev?.kind === "button" && prev.disabled, true, "page 1 has no previous");
-    assert.equal(hitTest(ws, ...centre(prev!.rect)), undefined, "disabled buttons are not hit");
+    assert.equal(hitTest(ws, ...centre(prev!.rect)), undefined);
+    const next = ws.find((w) => w.kind === "button" && w.label.includes("Next"))!;
+    assert.deepEqual((hitTest(ws, ...centre(next.rect)) as { action: unknown }).action, { type: "page", delta: 1 });
     assert.ok(labels(ws).includes("Sort: Date"));
     assert.ok(ws.some((w) => w.kind === "text" && w.text === "Page 1 of 3"));
+    assert.ok(ws.some((w) => w.kind === "text" && w.text.includes("Continue watching: 3") && w.text.includes("Recently played: …")));
+    assert.ok(ws.some((w) => w.kind === "text" && w.text === "All scenes"));
   });
 
-  it("browse: loading, error and empty states", () => {
+  it("home: loading, error and empty states", () => {
     assert.ok(layout(state({ list: { status: "loading" } }), opts).some((w) => w.kind === "text" && w.text === "Loading…"));
     const err = layout(state({ list: { status: "error", error: "HTTP 500" } }), opts);
     assert.ok(labels(err).includes("Retry"));
-    const empty = layout(state({ query: { ...DEFAULT_QUERY, shelf: "continue" }, list: { status: "ready", value: { count: 0, scenes: [] } } }), opts);
-    assert.ok(empty.some((w) => w.kind === "text" && w.text === "Nothing half-watched."));
-    assert.ok(!labels(empty).some((l) => l.startsWith("Sort")), "shelves have their own order");
+    assert.ok(err.some((w) => w.kind === "text" && w.text === "Could not load scenes: HTTP 500"));
+    const empty = layout(state({ list: { status: "ready", value: { count: 0, scenes: [] } } }), opts);
+    assert.ok(empty.some((w) => w.kind === "text" && w.text === "No scenes match."));
   });
 
-  it("browse: the summary line names active filters", () => {
+  it("home: the summary line names active filters", () => {
     const ws = layout(state({ query: { ...DEFAULT_QUERY, q: "sun", tagIds: ["t1"], performerIds: ["p1"], minRating: 80 } }), opts);
     assert.ok(ws.some((w) => w.kind === "text" && w.text === "“sun” · Ann · #Beach · ★4+"));
     assert.ok(labels(ws).includes("Filters (3)"));

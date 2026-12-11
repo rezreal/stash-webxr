@@ -7,9 +7,10 @@ describe("settings", () => {
     assert.deepEqual(parseSettings(undefined), DEFAULT_SETTINGS);
     assert.deepEqual(parseSettings({}), DEFAULT_SETTINGS);
   });
-  it("parses and clamps", () => {
-    assert.deepEqual(parseSettings({ fullscreen: " Player ", panelDistance: "9", perPage: 16 }), { fullscreen: "player", panelDistance: 5, perPage: 16, spiralVr: "sbs" });
-    assert.deepEqual(parseSettings({ fullscreen: "none", panelDistance: 0.2, perPage: "8", spiralVr: "SBS180" }), { fullscreen: "none", panelDistance: 1.2, perPage: 8, spiralVr: "sbs180" });
-    assert.deepEqual(parseSettings({ fullscreen: "bogus", panelDistance: "x", perPage: 13 }), DEFAULT_SETTINGS);
+  it("parses, falling back to defaults", () => {
+    assert.deepEqual(parseSettings({ fullscreen: " Player " }), { fullscreen: "player", spiralVr: "sbs" });
+    assert.deepEqual(parseSettings({ fullscreen: "none", spiralVr: "SBS180" }), { fullscreen: "none", spiralVr: "sbs180" });
+    assert.deepEqual(parseSettings({ fullscreen: "bogus", spiralVr: 3 }), DEFAULT_SETTINGS);
+    assert.equal(parseSettings({ spiralVr: "off" }).spiralVr, "off");
   });
 });

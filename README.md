@@ -4,11 +4,16 @@ A **UI-only** [stash](https://github.com/stashapp/stash) plugin (v0.31.0) to
 **browse stash inside an immersive WebXR session** on a headset browser. Made
 for the Pico browser; any browser with WebXR `immersive-vr` should work.
 
-- a calm room with one panel in front of you: your scenes as a grid of
-  screenshots, **search**, **sort**, **performer / tag / rating filters**,
-  **Continue watching** and **Recently played**,
-- a **scene detail** view with cover, details, **Play**, **Resume** and the
-  scene's **markers** (each starts playback there),
+- a **library room**, futuristic and a bit clinical: a round white hall
+  whose curved shelves hold your scenes as cover cards. **Continue watching**
+  is in front of you, **Recently played** to your right, and the
+  **library** wraps around from your left, 88 covers per page.
+  Point at a cover to see its title. Click it and it lifts off the shelf and
+  floats beside you,
+- a **console** at desk height for **search**, **sort**,
+  **performer / tag / rating filters** and paging,
+- a **scene detail** view on the console with cover, details, **Play**,
+  **Resume** and the scene's **markers** (each starts playback there),
 - pointing with the **controller ray** or a **hand pinch**,
 - **Play** leaves VR and starts the scene in **stash's own player,
   fullscreen**, where the headset browser's native video player takes over
@@ -50,49 +55,57 @@ bundle) or `./build.sh` for the package source in `dist/`. Every push to
 | | |
 |---|---|
 | point | controller ray, or your hand's ray (hand tracking) |
-| click | trigger, or pinch |
-| back | grip / squeeze |
-| previous / next page | thumbstick up / down (or left / right), one flick per page |
-| panel lost behind you | **Re-centre** in the sidebar |
+| click | trigger, or pinch: on a cover to pick it up, on a console button to press it |
+| back | grip / squeeze (puts the picked cover back) |
+| previous / next library page | thumbstick up / down (or left / right), one flick per page, or the console's buttons |
+| room turned wrong | **Re-centre** on the console turns the room to where you are looking |
 | leave | **Exit VR** in the sidebar, the headset's own system button, or on the page: the **Exit VR** bar or Escape |
 
 **Play** (or **Resume**, or a marker) ends the VR session, opens the scene
 page and makes the video fullscreen. Use the browser's video player to switch
 to SBS / 180°. When you leave fullscreen, a **Back to VR** button on the page
-takes you back to the panel where you left it (same shelf, filters, page).
+takes you back to the room where you left it (same search, filters, page).
 
 ## Settings
 
 | Setting | Default | |
 |---|---|---|
 | Fullscreen on play | `video` | `video`: the bare `<video>` element (what headset browsers hand to their native VR player). `player`: stash's whole video.js player (controls and other plugins' overlays stay, but the browser may not offer its VR modes). `none`: open the scene page and play, no fullscreen. |
-| Panel distance (m) | 2.2 | 1.2 – 5 |
-| Scenes per page | 12 | 8, 12 or 16 (4 columns) |
 | Spiral visuals on play | `sbs` | For audio-only scenes showing [Spiral Visualizer](https://github.com/rezreal/stash-spiral-visualizer) 0.4+: Play asks it for its visuals as a fullscreen video, `sbs` or `sbs180`. `off`: always use Fullscreen on play. |
 
 ## Design
 
 Decisions, and why:
 
-- **Everything in VR is drawn by the plugin.** An immersive session cannot
-  show the page's DOM (`dom-overlay` is for AR on phones), so the panel is a
+- **A room, not a floating window.** Browsing is spatial: covers sit on
+  curved shelves 3 m around you (Continue watching ahead, Recently played to
+  the right, the library from your left round behind you), so you turn
+  your head to look rather than scroll. The look is futuristic and clinical:
+  matte white surfaces, thin cyan light lines, a ring light, even light and
+  no shadows. That is also cheap on a standalone headset's GPU.
+- **Covers in one draw call.** All 112 cover cards are one instanced mesh
+  over a single 2048² atlas texture (256 × 144 per cover). Screenshots are
+  fetched four at a time, decoded with `createImageBitmap`, drawn
+  cover-cropped into their cell and released, and the texture is re-uploaded
+  at most four times a second. A picked cover is then reloaded at full size.
+- **The console is drawn by the plugin.** An immersive session cannot show
+  the page's DOM (`dom-overlay` is for AR on phones), so the console is a
   2048 × 1152 canvas painted with the 2D canvas API and shown as a texture on
-  a flat 2.2 m quad. Layout is a pure function from state to a list of
+  a 1.2 m quad, tilted back like a desk screen, about 1 m away and 40 cm
+  below your eyes. Layout is a pure function from state to a list of
   widgets (rects with actions); the same list is painted and hit-tested.
-  Text stays large (≥ 28 px on the canvas ≈ 0.8° at 2.2 m) because headset
-  pixels are scarce. No `three-mesh-ui`: canvas text is simpler, has every
-  glyph and needs no font atlas.
+  No `three-mesh-ui`: canvas text is simpler, has every glyph and needs no
+  font atlas.
 - **three.js, loaded lazily.** The immersive app and three.js are a separate
   bundle (`plugin/assets/webxr-three.js`, ~560 KB) loaded when the Enter VR
   dialog opens, so stash's normal pages only carry the small main bundle
   (~30 KB). The XR session itself is requested by the main bundle, first
   thing in the Enter VR click, because `requestSession` needs that user
   activation.
-- **Flat panel, not curved.** At 2.2 m a curve buys little, and a flat panel
-  makes `window.stashXR.screen()` exact for gaze intersection.
-- **Paging, not scrolling.** A page of 8–16 tiles plus Previous / Next and a
-  thumbstick flick is easier to aim at in VR than a scroll list, and keeps
-  thumbnail loading bounded. Thumbnails are stash's scene screenshots.
+- **Paging, not scrolling.** A page fills the library shelves (88 covers).
+  A thumbstick flick turns the page and the covers arrive in a wave. That is
+  easier than scrolling in VR and keeps thumbnail loading bounded. Covers are
+  stash's scene screenshots.
 - **A canvas keyboard for search** (letters, digits, a few symbols): there is
   no DOM text field to focus in an immersive session.
 - **Filters** show the 24 performers and tags with the most scenes as
@@ -125,12 +138,13 @@ Decisions, and why:
   session is ended and the page says why. The XR session's own
   `visibilitychange` is not a reason: on the Pico it goes hidden while the
   system menu is open.
-- **Where you left off.** The shelf, search, filters and page survive leaving
-  VR for a scene, for the life of the tab.
+- **Where you left off.** Search, filters and page survive leaving VR for a
+  scene, for the life of the tab.
 - **Reference space** `local-floor` when granted (floor at y = 0), else
   `local` with the floor assumed 1.5 m below the starting head position. The
-  panel is placed in front of the head on the first pose, a little below eye
-  level.
+  room is centred under your head and turned to your heading on the first
+  pose and on **Re-centre**. Shelf and console heights follow your eye
+  height, so it works sitting or standing.
 
 Optional features requested: `local-floor`, `bounded-floor`, `hand-tracking`.
 Not requested: `layers`. three.js would switch to `XRProjectionLayer` if it
@@ -168,33 +182,37 @@ window.stashXR = {
   onSession(cb: (s: XRSession | null) => void): () => void,
   // every XR animation frame, before rendering, same refSpace as screen(); returns unsubscribe
   onFrame(cb: (frame: XRFrame, refSpace: XRReferenceSpace) => void): () => void,
-  // the main panel, a fresh object per call; null outside a session
+  // the console panel, a fresh object per call; null outside a session
   screen(): {
     origin: Vec3,   // CENTRE of the panel, metres, in refSpace
     right: Vec3,    // unit, along its width, left -> right
-    up: Vec3,       // unit, along its height, bottom -> top
-    widthM: number, // 2.2
-    heightM: number,// 1.2375
+    up: Vec3,       // unit, along its height, bottom -> top (tilted back, not vertical)
+    widthM: number, // 1.2
+    heightM: number,// 0.675
     viewport: { width: 2048, height: 1152 }, // what the panel shows, px; (0,0) = top-left
   } | null,
   // eyeGaze?(frame, refSpace): XRPose | null  - optional seam, not provided (no WebXR eye-gaze API)
 };
 ```
 
-- The panel is flat and faces the viewer along `right × up`.
+- The panel is flat and faces the viewer along `right × up`. Since 0.2.0 it
+  is the console: 1.2 m wide, about 1 m ahead and 0.4 m below the eyes,
+  tilted back about 18°, so `up` has a horizontal part. Use the vectors and
+  don't assume an upright panel.
 - It moves: placed on the first viewer pose and on **Re-centre**. Read
   `screen()` per frame.
 - **The panel shows this plugin's own UI, not the stash page.** `viewport` is
-  the panel canvas, so a gaze point maps to panel pixels, not DOM rects. The
-  page itself is not visible during the session.
+  the console canvas, so a gaze point maps to console pixels, not DOM rects.
+  The cover shelves around the room are not part of `screen()`. The page
+  itself is not visible during the session.
 - The session ends when the user plays a scene; listeners get
   `onSession(null)`, then the browser's fullscreen video player takes over.
 - Listener exceptions are caught and logged, never break the frame loop.
 
 ## Unverified on hardware
 
-Written and tested without a headset (unit tests, a canvas harness for the
-panel views). Not yet confirmed on the Pico browser:
+Written and tested without a headset (unit tests, and a desktop harness
+rendering the room and console with an ordinary camera). Not yet confirmed on the Pico browser:
 
 - that the session starts with the requested optional features, and which
   of them the Pico grants (the readout will tell),
@@ -210,7 +228,9 @@ panel views). Not yet confirmed on the Pico browser:
   itself if `t` was ignored),
 - the `resume_time` and `play_count` scene filters behind Continue watching /
   Recently played, against stash v0.31's schema,
-- text legibility and comfort at 2.2 m, and frame rate with 16 tiles.
+- console legibility at 1.2 m wide and 1 m away, cover legibility at 3 m,
+  and frame rate with the room (one instanced draw for 112 covers; atlas
+  uploads at most 4 per second).
 
 ## License
 

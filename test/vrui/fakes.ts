@@ -1,7 +1,7 @@
 import type { NamedCount, SceneDetail, SceneQuery, SceneSource, SceneSummary } from "../../src/stash/scenes.ts";
 
 export function summary(id: number, p: Partial<SceneSummary> = {}): SceneSummary {
-  return { id: String(id), title: `Scene ${id}`, date: null, rating100: null, durationSec: 600, screenshot: `/scene/${id}/screenshot`, resumeSec: 0, playCount: 0, performers: [], ...p };
+  return { id: String(id), title: `Scene ${id}`, date: null, rating100: null, durationSec: 600, screenshot: `/scene/${id}/screenshot`, preview: `/scene/${id}/preview`, resumeSec: 0, playCount: 0, performers: [], ...p };
 }
 
 export function detail(id: number, p: Partial<SceneDetail> = {}): SceneDetail {
@@ -17,7 +17,7 @@ export function fakeSource(total = 40) {
   const source: SceneSource = {
     async findScenes(q, perPage) {
       queries.push(q);
-      if (hold && q.shelf === "library") await hold;
+      if (hold) await hold;
       const start = (q.page - 1) * perPage;
       const n = Math.max(0, Math.min(perPage, total - start));
       return { count: total, scenes: Array.from({ length: n }, (_, i) => summary(start + i + 1)) };
@@ -30,6 +30,9 @@ export function fakeSource(total = 40) {
     },
     async topPerformers() {
       return performers;
+    },
+    async previewSound() {
+      return false;
     },
   };
   return {

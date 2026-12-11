@@ -21,7 +21,7 @@ import { createWorld } from "./world.ts";
 import { Shelves, type CardHit } from "./shelves.ts";
 import { capacity } from "../room/shelfLayout.ts";
 import type { StashXRScreen } from "../contract.ts";
-import { pageCount, type ListPage, type Loadable } from "../vrui/layout.ts";
+import { shelfLabel, type ListPage, type Loadable } from "../vrui/layout.ts";
 import { pageStep, type StickState } from "./stick.ts";
 import { firstPoseWatchdog } from "./escape.ts";
 
@@ -48,8 +48,6 @@ interface Pointer {
   card: CardHit | null;
   stick: StickState;
 }
-
-const SHELF_SIZE = 12;
 
 function listValue(l: Loadable<ListPage>): ListPage | undefined {
   return "value" in l ? l.value : undefined;
@@ -164,7 +162,6 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
   const ui = new VrUi({
     source: o.source,
     perPage: libraryPerPage,
-    shelfSize: SHELF_SIZE,
     initialQuery: lastQuery,
     onChange: () => {
       dirty = true;
@@ -259,15 +256,8 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
   let lastSec = 0;
   const updateShelves = () => {
     const st = ui.state;
-    const lib = listValue(st.list);
-    const pages = lib ? pageCount(lib.count, libraryPerPage) : 1;
-    const libLabel =
-      st.list.status === "error" ? "LIBRARY · COULD NOT LOAD" : !lib ? "LIBRARY" : lib.count === 0 ? "LIBRARY · NO MATCHES" : `LIBRARY · PAGE ${Math.min(st.query.page, pages)} / ${pages}`;
-    shelves.setBay("library", st.list.status === "ready" ? lib!.scenes : st.list.status === "error" ? [] : null, libLabel);
-    const cont = listValue(st.continueList);
-    shelves.setBay("continue", cont?.scenes ?? null, cont && cont.count === 0 ? "CONTINUE WATCHING · NOTHING YET" : "CONTINUE WATCHING");
-    const rec = listValue(st.recentList);
-    shelves.setBay("recent", rec?.scenes ?? null, rec && rec.count === 0 ? "RECENTLY PLAYED · NOTHING YET" : "RECENTLY PLAYED");
+    const list = listValue(st.list);
+    shelves.setBay("library", st.list.status === "ready" ? list!.scenes : st.list.status === "error" ? [] : null, shelfLabel(st, libraryPerPage));
     // the picked cover goes back when the details close
     if (ui.openSceneId() === null || ui.openSceneId() !== shelves.pickedSceneId()) shelves.release();
   };
@@ -403,6 +393,12 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
   control.setSession(session, refSpace);
   o.onFacts(facts);
   ui.start();
+  o.source
+    .previewSound()
+    .then((on) => (shelves.preview.sound = on))
+    .catch(() => {
+      // unknown: previews stay muted
+    });
   renderer.setAnimationLoop(loop);
 
   return { end: endSession, ended };

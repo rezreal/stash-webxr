@@ -7,7 +7,7 @@ import { graphqlRequest, type GraphQLOptions } from "./graphql.ts";
 
 export type SortKey = "date" | "created_at" | "rating" | "last_played_at" | "play_count" | "title" | "random";
 
-/** which shelf the grid shows (the sidebar's first buttons) */
+/** which list the shelves show (the console menu's first buttons) */
 export type Shelf = "library" | "continue" | "recent";
 
 export interface SceneQuery {
@@ -63,6 +63,8 @@ export interface SceneSummary {
   rating100: number | null;
   durationSec: number | null;
   screenshot: string | null;
+  /** stash's generated preview clip (mp4); may 404 when previews were not generated */
+  preview: string | null;
   resumeSec: number;
   playCount: number;
   performers: Named[];
@@ -112,7 +114,7 @@ export function sceneVariables(query: SceneQuery, perPage: number): { filter: Re
 const SUMMARY_FIELDS = `
   id title date rating100 resume_time play_count
   files { basename duration width height }
-  paths { screenshot }
+  paths { screenshot preview }
   performers { id name }
 `;
 
@@ -133,6 +135,11 @@ export const FIND_SCENE = `query StashWebXRScene($id: ID!) {
   }
 }`;
 
+/** stash's "Enable sound" for scene previews (Settings > Interface > Scene wall) */
+export const PREVIEW_SOUND = `query StashWebXRPreviewSound {
+  configuration { interface { soundOnPreview } }
+}`;
+
 export const TOP_TAGS = `query StashWebXRTags($filter: FindFilterType) {
   findTags(filter: $filter) { tags { id name scene_count } }
 }`;
@@ -149,7 +156,7 @@ interface RawScene {
   resume_time?: number | null;
   play_count?: number | null;
   files?: { basename?: string; duration?: number; width?: number; height?: number }[];
-  paths?: { screenshot?: string | null };
+  paths?: { screenshot?: string | null; preview?: string | null };
   performers?: Named[];
   details?: string | null;
   studio?: { name?: string } | null;
@@ -170,6 +177,7 @@ export function toSummary(s: RawScene): SceneSummary {
     rating100: finiteOrNull(s.rating100),
     durationSec: finiteOrNull(file?.duration),
     screenshot: s.paths?.screenshot || null,
+    preview: s.paths?.preview || null,
     resumeSec: finiteOrNull(s.resume_time) ?? 0,
     playCount: finiteOrNull(s.play_count) ?? 0,
     performers: (s.performers ?? []).map((p) => ({ id: String(p.id), name: p.name })),
@@ -202,6 +210,8 @@ export interface SceneSource {
   findScene(id: string): Promise<SceneDetail | null>;
   topTags(): Promise<NamedCount[]>;
   topPerformers(): Promise<NamedCount[]>;
+  /** whether stash's UI plays preview sound; false when unknown */
+  previewSound(): Promise<boolean>;
 }
 
 const TOP_N = 24;
@@ -224,6 +234,10 @@ export function stashSceneSource(opts: GraphQLOptions = {}): SceneSource {
     async topPerformers() {
       const data = await graphqlRequest<{ findPerformers: { performers: (Named & { scene_count?: number })[] } }>(TOP_PERFORMERS, { filter: top }, opts);
       return data.findPerformers.performers.map((p) => ({ id: String(p.id), name: p.name, count: p.scene_count ?? 0 }));
+    },
+    async previewSound() {
+      const data = await graphqlRequest<{ configuration?: { interface?: { soundOnPreview?: boolean | null } } }>(PREVIEW_SOUND, {}, opts);
+      return data.configuration?.interface?.soundOnPreview === true;
     },
   };
 }

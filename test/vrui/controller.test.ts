@@ -13,7 +13,6 @@ function make(total = 40, extra: Partial<ConstructorParameters<typeof VrUi>[0]> 
   const ui = new VrUi({
     source: f.source,
     perPage: 12,
-    shelfSize: 12,
     onPlay: (id, t) => played.push([id, t]),
     onExit: () => exits++,
     onRecenter: () => recenters++,
@@ -26,14 +25,33 @@ function make(total = 40, extra: Partial<ConstructorParameters<typeof VrUi>[0]> 
 }
 
 describe("VR library controller", () => {
-  it("loads the library page and both shelves at start", async () => {
+  it("starts on the library; the menu switches the shelves to another list from its page 1", async () => {
     const { ui, f } = make(30);
     ui.start();
     await tick();
-    assert.deepEqual(f.queries.map((q) => q.shelf).sort(), ["continue", "library", "recent"]);
-    assert.equal(ui.state.continueList.status, "ready");
-    assert.equal(ui.state.recentList.status, "ready");
+    assert.deepEqual(f.queries.map((q) => q.shelf), ["library"]);
+    ui.page(1);
+    await tick();
+    ui.act({ type: "view", view: "filters" });
+    ui.act({ type: "shelf", shelf: "continue" });
     assert.equal(ui.state.view, "home");
+    assert.equal(ui.state.list.status, "loading");
+    await tick();
+    const last = f.queries.at(-1)!;
+    assert.deepEqual([last.shelf, last.page], ["continue", 1]);
+    assert.equal(ui.state.list.status, "ready");
+    const n = f.queries.length;
+    ui.act({ type: "shelf", shelf: "continue" });
+    await tick();
+    assert.equal(f.queries.length, n, "same list again: no reload");
+  });
+
+  it("remembers the list across sessions through initialQuery", async () => {
+    const f = fakeSource(10);
+    const ui = new VrUi({ source: f.source, perPage: 12, onPlay() {}, onExit() {}, onRecenter() {}, infoRows: () => [], onChange() {}, initialQuery: { ...DEFAULT_QUERY, shelf: "recent" } });
+    ui.start();
+    await tick();
+    assert.equal(f.queries[0]!.shelf, "recent");
   });
 
   it("loads the first page, pages with the stick and buttons within bounds", async () => {
@@ -42,7 +60,7 @@ describe("VR library controller", () => {
     await tick();
     assert.equal(ui.state.list.status, "ready");
     ui.page(-1);
-    assert.equal(f.queries.filter((q) => q.shelf === "library").length, 1, "no page 0");
+    assert.equal(f.queries.length, 1, "no page 0");
     ui.page(1);
     ui.act({ type: "page", delta: 1 });
     await tick();
@@ -155,7 +173,7 @@ describe("VR library controller", () => {
     assert.equal(ui.state.list.status, "ready");
     const scenes = ui.state.list.status === "ready" ? ui.state.list.value.scenes : [];
     assert.equal(scenes[0]!.id, "25");
-    assert.equal(f.queries.filter((q) => q.shelf === "library").at(-1)!.page, 3);
+    assert.equal(f.queries.at(-1)!.page, 3);
   });
 
   it("jumps back to the last page when the result shrank under the current page", async () => {

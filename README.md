@@ -5,13 +5,14 @@ A **UI-only** [stash](https://github.com/stashapp/stash) plugin (v0.31.0) to
 for the Pico browser; any browser with WebXR `immersive-vr` should work.
 
 - a **library room**, futuristic and a bit clinical: a round white hall
-  whose curved shelves hold your scenes as cover cards. **Continue watching**
-  is in front of you, **Recently played** to your right, and the
-  **library** wraps around from your left, 88 covers per page.
-  Point at a cover to see its title. Click it and it lifts off the shelf and
-  floats beside you,
-- a **console** at desk height for **search**, **sort**,
-  **performer / tag / rating filters** and paging,
+  with a curved wall of shelves in front of you holding your scenes as cover
+  cards, 72 per page. Point at a cover to see its title and play its
+  **preview** (stash's generated preview clip; with sound when stash's
+  *sound on preview* setting is on). Click it and it lifts off the shelf
+  and floats beside you,
+- a **console** at desk height. Its menu picks what the shelves show:
+  **Library**, **Continue watching** or **Recently played**. It also has
+  **search**, **sort**, **performer / tag / rating filters** and paging,
 - a **scene detail** view on the console with cover, details, **Play**,
   **Resume** and the scene's **markers** (each starts playback there),
 - pointing with the **controller ray** or a **hand pinch**,
@@ -54,17 +55,17 @@ bundle) or `./build.sh` for the package source in `dist/`. Every push to
 
 | | |
 |---|---|
-| point | controller ray, or your hand's ray (hand tracking) |
+| point | controller ray, or your hand's ray (hand tracking); resting on a cover plays its preview |
 | click | trigger, or pinch: on a cover to pick it up, on a console button to press it |
 | back | grip / squeeze (puts the picked cover back) |
-| previous / next library page | thumbstick up / down (or left / right), one flick per page, or the console's buttons |
+| previous / next page | thumbstick up / down (or left / right), one flick per page, or the console's buttons |
 | room turned wrong | **Re-centre** on the console turns the room to where you are looking |
 | leave | **Exit VR** in the sidebar, the headset's own system button, or on the page: the **Exit VR** bar or Escape |
 
 **Play** (or **Resume**, or a marker) ends the VR session, opens the scene
 page and makes the video fullscreen. Use the browser's video player to switch
 to SBS / 180°. When you leave fullscreen, a **Back to VR** button on the page
-takes you back to the room where you left it (same search, filters, page).
+takes you back to the room where you left it (same list, search, filters, page).
 
 ## Settings
 
@@ -77,13 +78,20 @@ takes you back to the room where you left it (same search, filters, page).
 
 Decisions, and why:
 
-- **A room, not a floating window.** Browsing is spatial: covers sit on
-  curved shelves 3 m around you (Continue watching ahead, Recently played to
-  the right, the library from your left round behind you), so you turn
-  your head to look rather than scroll. The look is futuristic and clinical:
+- **A room, not a floating window.** Browsing is spatial: covers sit on a
+  curved wall of shelves 3 m ahead (18 × 4, about 140° wide), so you turn
+  your head to look rather than scroll. One list at a time fills it; the
+  console menu switches between the library, Continue watching and Recently
+  played, and search and filters narrow whichever is shown. A list shorter
+  than a row stands in the middle.
+- **Previews on hover.** Pointing at a cover for a moment plays stash's
+  preview clip on it, like stash's scene wall. One video for the whole
+  room; sound follows stash's *sound on preview* setting (muted if the
+  browser refuses sound without a click). Scenes without generated previews
+  keep their still cover. The look is futuristic and clinical:
   matte white surfaces, thin cyan light lines, a ring light, even light and
   no shadows. That is also cheap on a standalone headset's GPU.
-- **Covers in one draw call.** All 112 cover cards are one instanced mesh
+- **Covers in one draw call.** All 72 cover cards are one instanced mesh
   over a single 2048² atlas texture (256 × 144 per cover). Screenshots are
   fetched four at a time, decoded with `createImageBitmap`, drawn
   cover-cropped into their cell and released, and the texture is re-uploaded
@@ -91,8 +99,8 @@ Decisions, and why:
 - **The console is drawn by the plugin.** An immersive session cannot show
   the page's DOM (`dom-overlay` is for AR on phones), so the console is a
   2048 × 1152 canvas painted with the 2D canvas API and shown as a texture on
-  a 1.2 m quad, tilted back like a desk screen, about 1 m away and 40 cm
-  below your eyes. Layout is a pure function from state to a list of
+  a 1.2 m quad, tilted back like a desk screen, about 1 m away and 50 cm
+  below your eyes, under the lowest shelf row. Layout is a pure function from state to a list of
   widgets (rects with actions); the same list is painted and hit-tested.
   No `three-mesh-ui`: canvas text is simpler, has every glyph and needs no
   font atlas.
@@ -102,7 +110,7 @@ Decisions, and why:
   (~30 KB). The XR session itself is requested by the main bundle, first
   thing in the Enter VR click, because `requestSession` needs that user
   activation.
-- **Paging, not scrolling.** A page fills the library shelves (88 covers).
+- **Paging, not scrolling.** A page fills the shelves (72 covers).
   A thumbstick flick turns the page and the covers arrive in a wave. That is
   easier than scrolling in VR and keeps thumbnail loading bounded. Covers are
   stash's scene screenshots.
@@ -196,7 +204,7 @@ window.stashXR = {
 ```
 
 - The panel is flat and faces the viewer along `right × up`. Since 0.2.0 it
-  is the console: 1.2 m wide, about 1 m ahead and 0.4 m below the eyes,
+  is the console: 1.2 m wide, about 1 m ahead and 0.5 m below the eyes,
   tilted back about 18°, so `up` has a horizontal part. Use the vectors and
   don't assume an upright panel.
 - It moves: placed on the first viewer pose and on **Re-centre**. Read
@@ -229,8 +237,10 @@ rendering the room and console with an ordinary camera). Not yet confirmed on th
 - the `resume_time` and `play_count` scene filters behind Continue watching /
   Recently played, against stash v0.31's schema,
 - console legibility at 1.2 m wide and 1 m away, cover legibility at 3 m,
-  and frame rate with the room (one instanced draw for 112 covers; atlas
-  uploads at most 4 per second).
+  and frame rate with the room (one instanced draw for 72 covers; atlas
+  uploads at most 4 per second),
+- preview clips on a video texture in the Pico browser, and whether it
+  allows preview sound inside the session.
 
 ## License
 

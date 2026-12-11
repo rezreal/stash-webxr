@@ -2,7 +2,7 @@
 // Each view is laid out as a flat list of widgets in canvas pixels; draw.ts
 // paints them and hit.ts finds the one under a pointer. Layout is pure, so
 // it is tested without a canvas or WebGL.
-import type { NamedCount } from "../stash/scenes.ts";
+import type { NamedCount, Shelf } from "../stash/scenes.ts";
 
 export const CANVAS_W = 2048;
 export const CANVAS_H = 1152;
@@ -21,6 +21,7 @@ export type Action =
   | { type: "open"; sceneId: string }
   | { type: "play"; sceneId: string; startSec: number }
   | { type: "page"; delta: number }
+  | { type: "shelf"; shelf: Shelf }
   | { type: "sort" }
   | { type: "toggleTag"; tag: NamedCount }
   | { type: "togglePerformer"; performer: NamedCount }

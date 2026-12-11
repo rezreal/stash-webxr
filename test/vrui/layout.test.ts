@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { DEFAULT_QUERY } from "../../src/stash/scenes.ts";
-import { KEY_ROWS, layout, type UiState } from "../../src/vrui/layout.ts";
+import { KEY_ROWS, layout, shelfLabel, type UiState } from "../../src/vrui/layout.ts";
 import { CANVAS_H, CANVAS_W, hitTest, uvToCanvas, type Rect, type Widget } from "../../src/vrui/widgets.ts";
 import { detail, summary } from "./fakes.ts";
 
@@ -12,8 +12,6 @@ function state(p: Partial<UiState> = {}): UiState {
     query: { ...DEFAULT_QUERY },
     draftQ: "",
     list: { status: "ready", value: { count: 30, scenes: Array.from({ length: 12 }, (_, i) => summary(i + 1)) } },
-    continueList: { status: "ready", value: { count: 3, scenes: [] } },
-    recentList: { status: "loading" },
     detail: { status: "idle" },
     tags: { status: "ready", value: [{ id: "t1", name: "Beach", count: 1 }] },
     performers: { status: "ready", value: [{ id: "p1", name: "Ann", count: 1 }] },
@@ -55,8 +53,26 @@ describe("views", () => {
     assert.deepEqual((hitTest(ws, ...centre(next.rect)) as { action: unknown }).action, { type: "page", delta: 1 });
     assert.ok(labels(ws).includes("Sort: Date"));
     assert.ok(ws.some((w) => w.kind === "text" && w.text === "Page 1 of 3"));
-    assert.ok(ws.some((w) => w.kind === "text" && w.text.includes("Continue watching: 3") && w.text.includes("Recently played: …")));
+    const shelfButtons = ws.filter((w) => "action" in w && w.action.type === "shelf");
+    assert.deepEqual(shelfButtons.map((w) => (w.kind === "button" ? [w.label, !!w.active] : [])), [["Library", true], ["Continue watching", false], ["Recently played", false]]);
     assert.ok(ws.some((w) => w.kind === "text" && w.text === "All scenes"));
+  });
+
+  it("home on Recently played: its own title, no sort", () => {
+    const ws = layout(state({ query: { ...DEFAULT_QUERY, shelf: "recent" } }), opts);
+    assert.ok(ws.some((w) => w.kind === "text" && w.text.startsWith("Recently played · 30 scenes")));
+    assert.ok(!labels(ws).some((l) => l.startsWith("Sort")));
+  });
+
+  it("the sign over the shelves", () => {
+    assert.equal(shelfLabel(state(), 12), "LIBRARY · PAGE 1 / 3");
+    assert.equal(shelfLabel(state({ query: { ...DEFAULT_QUERY, q: "sun", page: 2 } }), 12), "LIBRARY · “sun” · PAGE 2 / 3");
+    assert.equal(shelfLabel(state(), 72), "LIBRARY");
+    assert.equal(shelfLabel(state({ list: { status: "loading" } }), 12), "LIBRARY");
+    assert.equal(shelfLabel(state({ list: { status: "error", error: "x" } }), 12), "LIBRARY · COULD NOT LOAD");
+    const empty = { status: "ready" as const, value: { count: 0, scenes: [] } };
+    assert.equal(shelfLabel(state({ list: empty, query: { ...DEFAULT_QUERY, shelf: "continue" } }), 12), "CONTINUE WATCHING · NOTHING YET");
+    assert.equal(shelfLabel(state({ list: empty, query: { ...DEFAULT_QUERY, minRating: 80 } }), 12), "LIBRARY · NO MATCHES");
   });
 
   it("home: loading, error and empty states", () => {

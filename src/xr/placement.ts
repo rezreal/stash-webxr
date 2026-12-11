@@ -17,7 +17,7 @@ export interface Quat {
 export const PANEL_W = 1.2;
 export const PANEL_H = (PANEL_W * CANVAS_H) / CANVAS_W;
 export const CONSOLE_DIST = 1.05;
-export const CONSOLE_DROP = 0.4;
+export const CONSOLE_DROP = 0.5;
 /** radians; the console's top leans away like a desk screen, facing the eyes */
 export const CONSOLE_TILT = 0.32;
 

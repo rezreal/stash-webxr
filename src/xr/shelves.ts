@@ -1,7 +1,8 @@
 // The library room's shelves (geometry in room/shelfLayout.ts): floating
 // white boards with a cyan light line, cover cards on them (one instanced
 // mesh, all covers in one atlas texture), a thin frame behind each card that
-// lights up on hover, bay labels, a title label over the hovered card, and
+// lights up on hover, the bay label, a title label and the preview clip
+// (preview.ts) over the hovered card, and
 // the "hero": the picked cover lifting off its shelf and floating in front
 // of you while the console shows its details.
 //
@@ -16,6 +17,8 @@ import {
   CELL_W,
   SHELF_R,
   allSlots,
+  bay,
+  centredShift,
   bayArc,
   capacity,
   cellRect,
@@ -27,6 +30,7 @@ import {
 } from "../room/shelfLayout.ts";
 import { formatDuration, stars, type SceneSummary } from "../stash/scenes.ts";
 import { CoverAtlas } from "./atlas.ts";
+import { PreviewPlayer } from "./preview.ts";
 
 const ACCENT = new THREE.Color("#22c3e6");
 const FRAME = new THREE.Color("#ffffff");
@@ -73,6 +77,9 @@ export class Shelves {
   private readonly labels = new Map<BayId, { ctx: CanvasRenderingContext2D; tex: THREE.CanvasTexture; text: string }>();
   private readonly hover: { mesh: THREE.Mesh; ctx: CanvasRenderingContext2D; tex: THREE.CanvasTexture };
   private hovered = -1;
+  private hoveredId: string | null = null;
+  readonly preview = new PreviewPlayer();
+  private readonly inFront = new THREE.Matrix4().makeTranslation(0, 0, 0.003);
   private readonly hero: { mesh: THREE.Mesh; ctx: CanvasRenderingContext2D; tex: THREE.CanvasTexture };
   private heroSlot = -1;
   private heroState: "none" | "out" | "back" = "none";
@@ -180,7 +187,7 @@ export class Shelves {
       const mesh = new THREE.Mesh(geo, mat);
       const arc = bayArc(b.id);
       // the library's label goes over its first columns, near the front, where you look first
-      const yaw = b.id === "library" ? arc.min + 0.3 : arc.centre;
+      const yaw = arc.centre;
       const p = onCircle(yaw, SHELF_R - 0.02);
       mesh.position.set(p.x, Math.max(...b.rows) + CARD_H / 2 + 0.09, p.z);
       mesh.rotation.y = yaw;
@@ -212,6 +219,8 @@ export class Shelves {
     heroMesh.visible = false;
     this.hero = { mesh: heroMesh, ctx: hr.ctx, tex: hr.tex };
     this.group.add(heroMesh);
+    this.preview.mesh.matrixAutoUpdate = false;
+    this.group.add(this.preview.mesh);
     this.disposables.push(heroGeo, heroMat, hr.tex, heroFrame.geometry, heroFrame.material as THREE.Material);
 
     this.layoutAll(0);
@@ -239,16 +248,19 @@ export class Shelves {
   setBay(id: BayId, scenes: SceneSummary[] | null, label?: string): void {
     if (label !== undefined) this.setLabel(id, label);
     if (!scenes) return;
-    const cap = capacity(id);
+    // a short list stands in the middle of the wall, not at its left end
+    const b = bay(id);
+    const shift = centredShift(b.cols, Math.min(scenes.length, capacity(id)));
     this.slots.forEach((s, i) => {
       if (s.bay !== id) return;
-      const scene = s.index < cap ? scenes[s.index] ?? null : null;
+      const k = s.index - shift;
+      const scene = k >= 0 ? scenes[k] ?? null : null;
       const prev = this.scenes[i];
       if (prev?.id === scene?.id && prev?.screenshot === scene?.screenshot) return;
       this.scenes[i] = scene;
       this.atlas.set(s.cell, scene?.screenshot ?? null);
       // a wave along the shelf as a new page arrives
-      this.appearAt[i] = this.now + Math.floor(s.index / 4) * 0.018;
+      this.appearAt[i] = this.now + (s.index % b.cols) * 0.018 + Math.floor(s.index / b.cols) * 0.04;
     });
   }
 
@@ -264,8 +276,11 @@ export class Shelves {
 
   setHovered(hit: CardHit | null): void {
     const i = hit ? this.slots.indexOf(hit.slot) : -1;
-    if (i === this.hovered) return;
+    const id = hit?.scene.id ?? null;
+    if (i === this.hovered && id === this.hoveredId) return;
     this.hovered = i;
+    this.hoveredId = id;
+    this.preview.target(i >= 0 && hit ? i : null, hit?.scene.preview ?? null);
     if (i < 0 || !hit) {
       this.hover.mesh.visible = false;
       return;
@@ -310,6 +325,10 @@ export class Shelves {
     const i = this.slots.indexOf(slot);
     if (i < 0) return;
     this.heroSlot = i;
+    this.preview.target(null, null);
+    this.hovered = -1;
+    this.hoveredId = null;
+    this.hover.mesh.visible = false;
     this.heroState = "out";
     this.heroT = 0;
     this.drawHeroFromAtlas();
@@ -376,6 +395,7 @@ export class Shelves {
       }
       this.rest(i, m, scale);
       this.cards.setMatrixAt(i, m);
+      if (this.preview.showing() === i) this.preview.mesh.matrix.multiplyMatrices(m, this.inFront);
       // the frame sits a few mm behind the card
       m.multiply(this.behind);
       this.frames.setMatrixAt(i, m);
@@ -420,6 +440,7 @@ export class Shelves {
   dispose(): void {
     this.heroAbort?.abort();
     this.atlas.dispose();
+    this.preview.dispose();
     for (const d of this.disposables) d.dispose();
     this.cards.dispose();
     this.frames.dispose();

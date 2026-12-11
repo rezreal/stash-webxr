@@ -8,6 +8,7 @@ import {
   type SceneDetail,
   type SceneQuery,
   type SceneSummary,
+  type Shelf,
 } from "../stash/scenes.ts";
 import { CANVAS_H, CANVAS_W, type Action, type Rect, type View, type Widget } from "./widgets.ts";
 
@@ -26,21 +27,19 @@ export interface UiState {
   view: View;
   /** where Back from detail / filters / search / info goes */
   previous: View;
-  /** the library shelves' query (search, sort, filters, page) */
+  /** what the shelves show: list (library / continue / recent), search, sort, filters, page */
   query: SceneQuery;
   /** search text while typing; applied with the keyboard's Search key */
   draftQ: string;
-  /** the library page on the shelves */
+  /** the page on the shelves */
   list: Loadable<ListPage>;
-  continueList: Loadable<ListPage>;
-  recentList: Loadable<ListPage>;
   detail: Loadable<SceneDetail>;
   tags: Loadable<NamedCount[]>;
   performers: Loadable<NamedCount[]>;
 }
 
 export interface LayoutOptions {
-  /** library scenes per page (the shelves' capacity) */
+  /** scenes per page (the shelves' capacity) */
   perPage: number;
   infoRows: CapabilityRow[];
 }
@@ -69,7 +68,9 @@ function sidebar(s: UiState): Widget[] {
     out.push({ kind: "button", rect: r(PAD, y, SIDE_W, h), label, action, active });
     y += h + 14;
   };
-  add("Library", { type: "view", view: "home" }, s.view === "home");
+  const home = s.view === "home";
+  for (const shelf of ["library", "continue", "recent"] as const) add(SHELF_LABELS[shelf], { type: "shelf", shelf }, home && s.query.shelf === shelf);
+  y += 20;
   add(s.query.q ? `Search: ${s.query.q}` : "Search…", { type: "view", view: "search" }, s.view === "search");
   const n = filterCount(s.query);
   add(n ? `Filters (${n})` : "Filters…", { type: "view", view: "filters" }, s.view === "filters");
@@ -94,10 +95,18 @@ function names(l: Loadable<NamedCount[]>): Map<string, string> {
   return new Map((v ?? []).map((t) => [t.id, t.name]));
 }
 
-function countText(l: Loadable<ListPage>): string {
-  if (l.status === "error") return "could not load";
-  const v = "value" in l ? l.value : undefined;
-  return v ? String(v.count) : "…";
+export const SHELF_LABELS: Record<Shelf, string> = { library: "Library", continue: "Continue watching", recent: "Recently played" };
+
+/** the sign over the shelves: which list, search, page */
+export function shelfLabel(s: UiState, perPage: number): string {
+  const q = s.query.q.trim();
+  const name = SHELF_LABELS[s.query.shelf].toUpperCase() + (q ? ` · “${q.length > 24 ? q.slice(0, 23) + "…" : q}”` : "");
+  const v = "value" in s.list ? s.list.value : undefined;
+  if (s.list.status === "error") return `${name} · COULD NOT LOAD`;
+  if (!v) return name;
+  if (v.count === 0) return `${name} · ${filterCount(s.query) || q ? "NO MATCHES" : "NOTHING YET"}`;
+  const pages = pageCount(v.count, perPage);
+  return pages > 1 ? `${name} · PAGE ${Math.min(s.query.page, pages)} / ${pages}` : name;
 }
 
 function home(s: UiState, o: LayoutOptions): Widget[] {
@@ -105,11 +114,12 @@ function home(s: UiState, o: LayoutOptions): Widget[] {
   const list = s.list;
   const value = "value" in list ? list.value : undefined;
   const count = value?.count;
-  const title = "Library" + (count === undefined ? "" : ` · ${count.toLocaleString("en-US")} scene${count === 1 ? "" : "s"}`);
+  const title = SHELF_LABELS[s.query.shelf] + (count === undefined ? "" : ` · ${count.toLocaleString("en-US")} scene${count === 1 ? "" : "s"}`);
   out.push({ kind: "text", rect: r(X0, 28, CW - 340, 64), text: title, size: 46, bold: true });
   const summary = summaryLine(s.query, names(s.tags), names(s.performers));
   out.push({ kind: "text", rect: r(X0, 94, CW - 340, 44), text: summary || "All scenes", size: 30, tone: "muted" });
-  out.push({ kind: "button", rect: r(X1 - 320, 32, 320, 72), label: `Sort: ${SORT_LABELS[s.query.sort]}`, action: { type: "sort" } });
+  // Continue watching / Recently played are always newest-played first
+  if (s.query.shelf === "library") out.push({ kind: "button", rect: r(X1 - 320, 32, 320, 72), label: `Sort: ${SORT_LABELS[s.query.sort]}`, action: { type: "sort" } });
 
   const pages = value ? pageCount(value.count, o.perPage) : 1;
   const page = Math.min(s.query.page, pages);
@@ -126,20 +136,12 @@ function home(s: UiState, o: LayoutOptions): Widget[] {
   out.push({ kind: "button", rect: r(X1 - 440, 230, 440, 130), label: "Next page ▶", action: { type: "page", delta: 1 }, disabled: page >= pages });
   if (list.status === "error") out.push({ kind: "button", rect: r(X0 + CW / 2 - 140, 380, 280, 80), label: "Retry", action: { type: "retry" } });
 
-  out.push({
-    kind: "text",
-    rect: r(X0, 520, CW, 50),
-    text: `Continue watching: ${countText(s.continueList)}   ·   Recently played: ${countText(s.recentList)}`,
-    size: 32,
-    tone: "muted",
-  });
   const hints = [
-    "Point at a cover on the shelves and click (trigger or pinch) to pick it up.",
-    "Library pages fill the shelves to your left and behind you; the thumbstick turns pages.",
-    "Continue watching stands in front of you, Recently played to your right.",
+    "Point at a cover to play its preview; click (trigger or pinch) to pick it up.",
+    "The thumbstick turns pages. Search and Filters narrow the list shown.",
     "Grip goes back. Re-centre turns the room to where you are looking.",
   ];
-  hints.forEach((t, i) => out.push({ kind: "text", rect: r(X0, 640 + i * 64, CW, 56), text: t, size: 32 }));
+  hints.forEach((t, i) => out.push({ kind: "text", rect: r(X0, 560 + i * 64, CW, 56), text: t, size: 32 }));
   return out;
 }
 

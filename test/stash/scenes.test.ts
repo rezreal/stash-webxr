@@ -38,13 +38,15 @@ describe("scene mapping", () => {
       id: "5",
       title: " ",
       files: [{ basename: "clip.mp4", duration: 61.5, width: 3840, height: 1920 }],
-      paths: { screenshot: "http://h/scene/5/screenshot" },
+      paths: { screenshot: "http://h/scene/5/screenshot", preview: "http://h/scene/5/preview" },
       scene_markers: [
         { id: "b", seconds: 90, title: "", primary_tag: { name: "Kiss" } },
         { id: "a", seconds: 10, title: "Start" },
       ],
     });
     assert.equal(d.title, "clip.mp4");
+    assert.equal(d.preview, "http://h/scene/5/preview");
+    assert.equal(toDetail({ id: "6" }).preview, null);
     assert.equal(d.durationSec, 61.5);
     assert.equal(d.height, 1920);
     assert.deepEqual(d.markers.map((m) => m.id), ["a", "b"]);
@@ -61,16 +63,19 @@ describe("scene mapping", () => {
       calls.push({ url, body });
       const data = body.query.includes("findScenes")
         ? { findScenes: { count: 1, scenes: [{ id: 1, title: "A", performers: [{ id: 3, name: "P" }] }] } }
-        : { findTags: { tags: [{ id: 2, name: "T", scene_count: 9 }] } };
+        : body.query.includes("soundOnPreview")
+          ? { configuration: { interface: { soundOnPreview: true } } }
+          : { findTags: { tags: [{ id: 2, name: "T", scene_count: 9 }] } };
       return { ok: true, status: 200, json: async () => ({ data }) };
     }) as unknown as typeof fetch;
     const src = stashSceneSource({ fetchImpl, baseUrl: "https://stash.local/prefix/" });
     const page = await src.findScenes(DEFAULT_QUERY, 12);
     assert.equal(page.scenes[0]!.id, "1");
     assert.equal(page.scenes[0]!.performers[0]!.id, "3");
+    assert.equal(await src.previewSound(), true);
     assert.deepEqual(await src.topTags(), [{ id: "2", name: "T", count: 9 }]);
     assert.equal(calls[0]!.url, "https://stash.local/prefix/graphql");
-    assert.equal(calls[1]!.body.variables.filter && (calls[1]!.body.variables.filter as { sort: string }).sort, "scenes_count");
+    assert.equal(calls[2]!.body.variables.filter && (calls[2]!.body.variables.filter as { sort: string }).sort, "scenes_count");
   });
 });
 

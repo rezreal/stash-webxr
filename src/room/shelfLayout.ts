@@ -1,16 +1,15 @@
 // Where every cover card stands in the library room. Pure.
 //
 // The room is laid out around the viewer (rig origin, facing -Z, yaw 0;
-// positive yaw turns left, like placement.ts). Floating shelves curve
-// around at SHELF_R:
-//   front (yaw 0)          Continue watching, 6 x 2
-//   right (yaw -62°)       Recently played, 6 x 2
-//   left, round the back   Library, one page of 22 x 4
-// Library columns run from near the front leftwards, so the order reads
-// "around the room"; within a column, top to bottom.
+// positive yaw turns left, like placement.ts). One wall of floating shelves
+// curves around the front at SHELF_R: a page of 18 columns x 4 rows, about
+// 140° wide, centred straight ahead. It shows whichever list the console
+// picked (library, search results, Continue watching, Recently played).
+// Covers fill row by row, left to right, like reading.
+// The rows sit above the console's top edge, so it never hides a cover.
 //
 // Each card has an atlas cell (CELL_W x CELL_H px in an ATLAS px square
-// texture): library 0..87, continue 88..99, recent 100..111.
+// texture): 0..71.
 
 export const SHELF_R = 3.0;
 export const CARD_W = 0.36;
@@ -18,7 +17,6 @@ export const CARD_H = (CARD_W * 9) / 16;
 const GAP = 0.05;
 /** angle between neighbouring columns, radians */
 export const COL_STEP = (CARD_W + GAP) / SHELF_R;
-const DEG = Math.PI / 180;
 
 export const ATLAS = 2048;
 export const CELL_W = 256;
@@ -26,7 +24,7 @@ export const CELL_H = 144;
 export const ATLAS_COLS = ATLAS / CELL_W; // 8
 export const ATLAS_ROWS = Math.floor(ATLAS / CELL_H); // 14
 
-export type BayId = "continue" | "recent" | "library";
+export type BayId = "library";
 
 export interface Bay {
   id: BayId;
@@ -48,10 +46,7 @@ function centred(centreYaw: number, cols: number): number {
 }
 
 export const BAYS: Bay[] = [
-  { id: "library", label: "LIBRARY", cols: 22, rows: [0.25, 0.25 - ROW_PITCH, 0.25 - 2 * ROW_PITCH, 0.25 - 3 * ROW_PITCH], startYaw: 38 * DEG, dir: 1, firstCell: 0 },
-  // front and right sit higher: the console stands in front, below eye level
-  { id: "continue", label: "CONTINUE WATCHING", cols: 6, rows: [0.35, 0.06], startYaw: centred(0, 6), dir: -1, firstCell: 88 },
-  { id: "recent", label: "RECENTLY PLAYED", cols: 6, rows: [0.35, 0.06], startYaw: centred(-62 * DEG, 6), dir: -1, firstCell: 100 },
+  { id: "library", label: "LIBRARY", cols: 18, rows: [0.6, 0.6 - ROW_PITCH, 0.6 - 2 * ROW_PITCH, 0.6 - 3 * ROW_PITCH], startYaw: centred(0, 18), dir: -1, firstCell: 0 },
 ];
 
 export function bay(id: BayId): Bay {
@@ -76,10 +71,14 @@ export interface Slot {
 
 export function slot(bayId: BayId, index: number): Slot {
   const b = bay(bayId);
-  const rows = b.rows.length;
-  const col = Math.floor(index / rows);
-  const row = index % rows;
+  const col = index % b.cols;
+  const row = Math.floor(index / b.cols);
   return { bay: bayId, index, yaw: b.startYaw + b.dir * col * COL_STEP, dy: b.rows[row]!, cell: b.firstCell + index };
+}
+
+/** slots to skip so a list shorter than one row stands in the middle of the top row */
+export function centredShift(cols: number, n: number): number {
+  return n < cols ? Math.floor((cols - n) / 2) : 0;
 }
 
 export function allSlots(): Slot[] {

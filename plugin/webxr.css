@@ -34,7 +34,7 @@
 .webxr-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 2147483560;
+  z-index: 1060;
   background: rgba(0, 0, 0, 0.6);
   display: flex;
   align-items: flex-start;
@@ -142,19 +142,13 @@ p.webxr-muted {
 .webxr-play-overlay {
   position: fixed;
   inset: 0;
-  z-index: 2147483570;
+  z-index: 1070;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 1rem;
   background: rgba(0, 0, 0, 0.55);
-}
-.webxr-play-box {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 1rem;
 }
 .webxr-play-button {
   font-size: 2rem;
@@ -171,7 +165,7 @@ p.webxr-muted {
   position: fixed;
   right: 1rem;
   bottom: 1rem;
-  z-index: 2147483565;
+  z-index: 1065;
   display: flex;
   gap: 0.25rem;
   background: var(--wx-panel);
@@ -202,7 +196,7 @@ p.webxr-muted {
   position: fixed;
   left: 50%;
   transform: translateX(-50%);
-  z-index: 2147483580;
+  z-index: 1080;
   display: flex;
   align-items: center;
   gap: 1rem;

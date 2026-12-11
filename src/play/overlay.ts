@@ -4,9 +4,7 @@
 //   click (see handoff.ts).
 // - "Back to VR": once the handed-off scene leaves fullscreen, one click
 //   (a real user activation, which requestSession needs) re-enters VR where
-//   the room was left.
-// Each keeps clear of stash's toasts (avoid.ts).
-import { avoidToasts } from "./avoid.ts";
+//   the grid was left.
 
 const PLAY_ID = "webxr-play-overlay";
 const BACK_ID = "webxr-back-pill";
@@ -35,12 +33,8 @@ export function showPlayButton(go: () => Promise<void>): void {
     go().catch((err) => console.error("[webxr] fullscreen failed", err));
   });
   close.addEventListener("click", () => remove(PLAY_ID));
-  const box = document.createElement("div");
-  box.className = "webxr-play-box";
-  box.append(btn, close);
-  wrap.append(box);
+  wrap.append(btn, close);
   document.body.appendChild(wrap);
-  avoidToasts(box);
   btn.focus();
 }
 
@@ -66,7 +60,6 @@ export function offerBackToVR(enter: () => void): void {
     x.addEventListener("click", () => remove(BACK_ID));
     pill.append(back, x);
     document.body.appendChild(pill);
-    avoidToasts(pill);
   };
   if (!document.fullscreenElement) {
     show();
@@ -99,7 +92,6 @@ export function showInVrBar(exit: () => void): () => void {
   btn.addEventListener("click", exit);
   bar.append(label, btn);
   document.body.appendChild(bar);
-  avoidToasts(bar);
   return () => remove(INVR_ID);
 }
 
@@ -118,7 +110,6 @@ export function showNotice(text: string): void {
   x.addEventListener("click", () => remove(NOTICE_ID));
   box.append(p, x);
   document.body.appendChild(box);
-  avoidToasts(box);
 }
 
 export function clearOverlays(): void {

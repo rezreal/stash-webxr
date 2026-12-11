@@ -14,7 +14,6 @@ import {
   type Probe,
 } from "../xr/capabilities.ts";
 import { loadChunk } from "../xr/loader.ts";
-import { avoidToasts } from "../play/avoid.ts";
 
 function Rows({ rows }: { rows: CapabilityRow[] }) {
   return (
@@ -51,7 +50,6 @@ export function VrDialog({ settings, onClose }: { settings: WebXRSettings; onClo
     loadChunk().catch((err) => alive && setError(err instanceof Error ? err.message : String(err)));
     const off = onVrChange(force);
     dialog.current?.focus();
-    const unAvoid = dialog.current ? avoidToasts(dialog.current) : () => {};
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };
@@ -59,7 +57,6 @@ export function VrDialog({ settings, onClose }: { settings: WebXRSettings; onClo
     return () => {
       alive = false;
       off();
-      unAvoid();
       document.removeEventListener("keydown", onKey);
     };
   }, []);

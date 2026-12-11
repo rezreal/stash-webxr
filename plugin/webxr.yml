@@ -12,7 +12,7 @@ description: >-
   Also in AR (passthrough) where the headset browser supports it.
   Other plugins can follow the session through window.stashXR, and show
   their own page video in it, distraction-free (focus mode).
-version: 0.6.1
+version: 0.6.2
 url: https://github.com/rezreal/stash-webxr
 
 ui:

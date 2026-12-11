@@ -6,7 +6,7 @@ import * as THREE from "three";
 import { VideoStats, srcOriginOf, type VideoProbe } from "../play/videoDebug.ts";
 
 const W = 1024;
-const H = 400;
+const H = 560;
 const WIDTH_M = 0.9;
 const DIST = 2.0;
 const AZIMUTH = (40 * Math.PI) / 180;
@@ -93,7 +93,8 @@ export class VideoDebugPanel {
     }
     this.stats.sample(probe, nowMs);
     this.lastProbe = probe;
-    this.mesh.visible = always || this.stats.persistentProblem(nowMs) !== null;
+    // a fallback in use shows too: the next headset try has to tell which one it took
+    this.mesh.visible = always || probe.fallback !== "none" || this.stats.persistentProblem(nowMs) !== null;
     if (this.mesh.visible && nowMs - this.lastDraw >= 250) {
       this.lastDraw = nowMs;
       this.draw(nowMs);
@@ -117,7 +118,7 @@ export class VideoDebugPanel {
     const lines = this.stats.lines(p, nowMs);
     ctx.textBaseline = "top";
     lines.forEach((line, i) => {
-      const bad = /PROBLEM|NONE|NOT FOUND|ERROR|STILL|HIDDEN|error:/.test(line);
+      const bad = /PROBLEM|NONE|NOT FOUND|ERROR|STILL|HIDDEN|AUDIO ONLY|FRAMES STOPPED|BLACK|refused|error:/.test(line);
       ctx.fillStyle = i === 0 ? "#9fd3ff" : bad ? "#ffb4a8" : "#e8edf0";
       ctx.font = `${i === 0 ? "600 " : ""}26px system-ui, sans-serif`;
       ctx.fillText(line, 24, 18 + i * 36, W - 48);

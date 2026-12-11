@@ -27,7 +27,8 @@ export interface CapabilityEnv {
 }
 
 /** optional features the plugin asks for; none is required */
-export const OPTIONAL_FEATURES = ["local-floor", "bounded-floor", "hand-tracking"] as const;
+/** "layers": the media-layer fallback for a video with sound but no picture (xr/mediaLayer.ts) */
+export const OPTIONAL_FEATURES = ["local-floor", "bounded-floor", "hand-tracking", "layers"] as const;
 
 const API_NAMES: [string, string][] = [
   ["XRWebGLBinding", "WebXR Layers API (XRWebGLBinding)"],

@@ -30,6 +30,7 @@ import {
   type StorageLike,
 } from "../play/projection.ts";
 import { frameRect } from "../play/focus.ts";
+import { pickTranscode } from "../play/transcode.ts";
 import type { Rect } from "../contract.ts";
 import { ProgressTracker, type PlayerPrefs, type PlaybackSample } from "../play/progress.ts";
 import type { SceneDetail, SceneSource } from "../stash/scenes.ts";
@@ -65,13 +66,38 @@ function remapUv(g: THREE.BufferGeometry, uv: { u0: number; du: number; v0: numb
   return g;
 }
 
+/**
+ * The media-layer fallback's hole: writes rgba(0,0,0,0) where the screen is,
+ * so the browser's media layer behind three.js's picture shows through.
+ * Shared, never disposed.
+ */
+export const PUNCH_MATERIAL = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0, blending: THREE.NoBlending, toneMapped: false });
+
+/** puts `material` on the group's picture meshes (not the invisible raycast proxy) */
+export function setPictureMaterial(group: THREE.Group, material: THREE.Material): void {
+  for (const c of group.children) {
+    const m = c as THREE.Mesh;
+    const cur = m.material as THREE.Material | undefined;
+    if (cur && cur.visible !== false) m.material = material;
+  }
+}
+
+/** a stable small id per element, so a media layer knows when the element changed */
+const ids = new WeakMap<object, number>();
+let nextId = 1;
+export function elementId(el: object): number {
+  let id = ids.get(el);
+  if (id === undefined) ids.set(el, (id = nextId++));
+  return id;
+}
+
 /** removes and frees the group's meshes (the shared video material stays) */
 export function clearProjection(group: THREE.Group, material: THREE.Material): void {
   for (const c of [...group.children]) {
     group.remove(c);
     const m = c as THREE.Mesh;
     m.geometry?.dispose();
-    if (m.material !== material) (m.material as THREE.Material | undefined)?.dispose();
+    if (m.material !== material && m.material !== PUNCH_MATERIAL) (m.material as THREE.Material | undefined)?.dispose();
   }
 }
 
@@ -215,24 +241,46 @@ export class ScenePlayer {
       this.o.onChange();
       return;
     }
+    void this.useTranscode();
+  }
+
+  /**
+   * Switches to stash's transcoded stream (MP4 first), once: after a media
+   * error, or when the picture watch saw audio without a picture. Resolves
+   * whether it switched.
+   */
+  useTranscode(): Promise<boolean> {
+    if (this.triedFallback || this.stopped) return Promise.resolve(false);
     this.triedFallback = true;
     const at = this.video.currentTime || this.o.startSec;
-    this.o.source
+    return this.o.source
       .sceneStreams(this.scene.id)
       .then((streams) => {
-        if (this.stopped) return;
-        const direct = this.scene.stream ?? "";
-        const pick = streams.find((x) => x.url !== direct && /mp4/i.test(x.mime + x.label)) ?? streams.find((x) => x.url !== direct && /webm/i.test(x.mime + x.label));
+        if (this.stopped) return false;
+        const pick = pickTranscode(streams, this.scene.stream ?? "");
         if (!pick) throw new Error("no transcoded stream");
+        this.transcodeLabel = pick.label || pick.url;
         this.video.src = at >= 1 ? `${pick.url}#t=${Math.floor(at)}` : pick.url;
         this.play();
+        return true;
       })
       .catch((err) => {
         this.log("[webxr] no fallback stream", err);
         this.error = "The scene could not be played in VR (format not supported by this browser).";
         this.o.onChange();
+        return false;
       });
   }
+
+  /** the transcode in use, for the readout; null on the direct stream */
+  transcodeLabel: string | null = null;
+
+  /** the media-layer fallback: a hole where the screen is (true) or the video texture (false) */
+  setPunch(on: boolean): void {
+    this.punch = on;
+    setPictureMaterial(this.group, on ? PUNCH_MATERIAL : this.material);
+  }
+  private punch = false;
 
   /** (re)builds the meshes for the projection and the frame's aspect */
   private build(): void {
@@ -243,6 +291,7 @@ export class ScenePlayer {
     if (key === this.builtFor) return;
     this.builtFor = key;
     this.hitProxy = buildProjection(this.group, this.material, this.projection, w, h);
+    if (this.punch) setPictureMaterial(this.group, PUNCH_MATERIAL);
   }
 
   private clearMeshes(): void {

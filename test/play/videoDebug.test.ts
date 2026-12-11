@@ -26,6 +26,13 @@ const probe = (p: Partial<VideoProbe> = {}): VideoProbe => ({
   sessionVisibility: "visible",
   blendMode: "opaque",
   frameError: null,
+  diagnosis: "picture ok",
+  diagnosisBad: false,
+  fallback: "none",
+  decodedFps: 30,
+  pixels: "content",
+  media: "off",
+  mirror: null,
   ...p,
 });
 
@@ -36,6 +43,7 @@ describe("problemOf", () => {
     assert.match(problemOf(probe({ errorCode: 3 }), true, 30, 1000)!, /DECODE/);
     assert.match(problemOf(probe({ readyState: 1 }), true, 30, 1000)!, /readyState < 2/);
     assert.match(problemOf(probe({ frameError: "boom" }), true, 30, 1000)!, /frame loop/);
+    assert.match(problemOf(probe({ diagnosis: "AUDIO ONLY: x", diagnosisBad: true }), true, 30, 1000)!, /AUDIO ONLY/);
   });
 
   it("playing: time must move and frames must be uploaded", () => {
@@ -87,6 +95,7 @@ describe("VideoStats", () => {
     assert.match(text, /NOT FOUND/);
     assert.match(text, /HIDDEN/);
     assert.match(text, /PROBLEM: video\(\) returned no element/);
+    assert.match(text, /fallback: none · media layer off/);
   });
 });
 

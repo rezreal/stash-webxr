@@ -36,6 +36,19 @@ export interface VideoProbe {
   blendMode: string;
   /** the last frame-loop error, if any */
   frameError: string | null;
+  /** the picture watch (pictureWatch.ts): its verdict, and whether that is a problem */
+  diagnosis: string;
+  diagnosisBad: boolean;
+  /** the fallback in use: "none", "transcode (MP4 …)", "media layer (quad, mono)", … */
+  fallback: string;
+  /** decoded frames per second, null where the browser does not say */
+  decodedFps: number | null;
+  /** the 8 x 8 pixel probe: content / black / tainted / unknown */
+  pixels: string;
+  /** media layer: "off", "on (…)", "unavailable: …", "refused: …" */
+  media: string;
+  /** focus mode's transcode mirror, if one runs */
+  mirror: string | null;
 }
 
 const READY = ["NOTHING", "METADATA", "CURRENT_DATA", "FUTURE_DATA", "ENOUGH_DATA"];
@@ -94,8 +107,11 @@ export class VideoStats {
       p.mode === "focus" ? `focusVideo request: ${p.requested ? "yes" : "NONE"} · element: ${p.found ? "found" : "NOT FOUND"}` : `element: ${p.found ? "own <video>" : "none"}`,
       `readyState ${p.readyState} ${READY[p.readyState] ?? "?"} · network ${NETWORK[p.networkState] ?? p.networkState}${p.errorCode ? ` · ERROR ${MEDIA_ERR[p.errorCode] ?? p.errorCode}` : ""}`,
       `time ${p.currentTime.toFixed(2)} s ${this.advancing ? "advancing" : "STILL"} · ${p.ended ? "ended" : p.paused ? "paused" : "playing"} · ${p.muted ? "muted" : "sound on"}`,
-      `frame ${p.videoWidth} x ${p.videoHeight} · projection ${p.projection}`,
+      `frame ${p.videoWidth} x ${p.videoHeight} · projection ${p.projection} · decoded ${p.decodedFps === null ? "?" : p.decodedFps.toFixed(1)} fps · pixels ${p.pixels}`,
       `texture uploads ${this.uploadsPerSec.toFixed(1)}/s (total ${p.uploads}) · screen ${p.screenVisible ? "drawn" : "HIDDEN"}`,
+      `diagnosis: ${p.diagnosis}`,
+      `fallback: ${p.fallback} · media layer ${p.media}`,
+      ...(p.mirror ? [p.mirror] : []),
       `src ${p.srcOrigin} · crossorigin=${p.crossOriginAttr ?? "(none)"} · ${p.connected ? "in page" : "detached"} ${p.cssBox}`,
       `page ${p.docVisibility} · session ${p.sessionVisibility} · blend ${p.blendMode}`,
       p.frameError ? `frame error: ${p.frameError}` : "frame loop ok",
@@ -109,6 +125,7 @@ export function problemOf(p: VideoProbe, advancing: boolean, uploadsPerSec: numb
   if (!p.requested) return "no focusVideo() request yet";
   if (!p.found) return "video() returned no element";
   if (p.errorCode) return `the video failed (${MEDIA_ERR[p.errorCode] ?? p.errorCode})`;
+  if (p.diagnosisBad) return p.diagnosis;
   if (p.readyState < 2) return "no frame decoded yet (readyState < 2)";
   if (p.videoWidth === 0 || p.videoHeight === 0) return "the frame has no size";
   if (!p.paused && !p.ended && !advancing) return "playing, but currentTime does not move";

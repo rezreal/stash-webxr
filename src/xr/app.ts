@@ -32,6 +32,10 @@ import type { HudEntry, StashXRScreen } from "../contract.ts";
 import { FocusScreen } from "./focus.ts";
 import { VideoDebugPanel, elementFacts } from "./videoDebug.ts";
 import type { VideoProbe } from "../play/videoDebug.ts";
+import { DIAGNOSIS_TEXT, PictureWatch, nextFallback, type Fallback } from "../play/pictureWatch.ts";
+import { PixelProbe, decodedFrames } from "./pictureProbe.ts";
+import { MediaLayerScreen, mediaLayerUnavailable } from "./mediaLayer.ts";
+import { elementId } from "./player.ts";
 import { hudPlaces, hudPx } from "../play/focus.ts";
 import { shelfLabel, type ListPage, type Loadable } from "../vrui/layout.ts";
 import { pageStep, type StickState } from "./stick.ts";
@@ -233,6 +237,13 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
       sessionVisibility: session.visibilityState ?? "?",
       blendMode: session.environmentBlendMode ?? "?",
       frameError: frameError && nowMs - frameError.at < 10000 ? frameError.message : null,
+      diagnosis: DIAGNOSIS_TEXT[watch.diagnosis],
+      diagnosisBad: watch.diagnosis === "audio-only" || watch.diagnosis === "frames-stopped" || watch.diagnosis === "black",
+      fallback: fallbackNote,
+      decodedFps: shownElement() && decodedFrames(shownElement()!) !== null ? watch.framesPerSec : null,
+      pixels: pixelProbe.probe(shownElement(), nowMs),
+      media: mediaText(),
+      mirror: focusScreen?.mirrorText() ?? null,
     };
     const f = focusScreen;
     if (f || o.focusOnly) {
@@ -251,7 +262,95 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
     }
     return null;
   };
+  // --- picture watch: no picture although the video plays -> fallbacks (play/pictureWatch.ts)
+  const watch = new PictureWatch();
+  const pixelProbe = new PixelProbe();
+  const tried = new Set<Fallback>();
+  let watchTarget: object | null = null;
+  let fallbackNote = "none";
+  let switching = false;
+  let mediaOn = false;
+  const mediaWhyNot = mediaLayerUnavailable(session, baseLayer);
+  const mediaLayer = mediaWhyNot ? null : new MediaLayerScreen(session, refSpace, baseLayer as XRLayer);
+  const mediaText = () => (mediaLayer ? mediaLayer.status : `unavailable: ${mediaWhyNot}`);
+  const shownElement = (): HTMLVideoElement | null => (focusScreen ? focusScreen.element() : player ? player.video : null);
+  const tmpV = new THREE.Vector3();
+  const tmpQ = new THREE.Quaternion();
+  const mediaOff = (target: { setPunch(on: boolean): void } | null) => {
+    mediaOn = false;
+    mediaLayer?.hide();
+    target?.setPunch(false);
+  };
+  const applyFallback = (f: Fallback, target: FocusScreen | ScenePlayer, nowMs: number) => {
+    tried.add(f);
+    console.warn(`[webxr] picture: ${watch.diagnosis} -> fallback ${f}`);
+    if (f === "mirror") {
+      const ok = target instanceof FocusScreen && target.useDirectMirror();
+      fallbackNote = fallbackNote === "none" ? (ok ? "direct mirror" : "mirror: no stream") : `${fallbackNote} + ${ok ? "direct mirror" : "mirror: no stream"}`;
+      watch.reset(nowMs);
+      return;
+    }
+    if (f === "media-layer") {
+      mediaOn = true;
+      target.setPunch(true);
+      fallbackNote = fallbackNote === "none" ? "media layer" : `${fallbackNote} + media layer`;
+      watch.reset(nowMs);
+      return;
+    }
+    switching = true;
+    fallbackNote = fallbackNote === "none" ? "transcode (starting)" : `${fallbackNote} + transcode (starting)`;
+    void target.useTranscode().then((ok) => {
+      switching = false;
+      const label = ok ? `transcode (${target.transcodeLabel ?? "?"})` : "transcode: none available";
+      fallbackNote = fallbackNote.replace("transcode (starting)", label);
+      watch.reset(performance.now());
+    });
+  };
+  const pictureFrame = (nowMs: number) => {
+    const target = focusScreen ?? player;
+    if (target !== watchTarget) {
+      if (watchTarget && mediaOn) mediaOff(null);
+      watchTarget = target;
+      tried.clear();
+      fallbackNote = "none";
+      watch.reset(nowMs);
+    }
+    if (!target) return;
+    const el = shownElement();
+    const d = watch.sample({
+      nowMs,
+      found: !!el,
+      playing: !!el && !el.paused && !el.ended,
+      currentTime: el?.currentTime ?? 0,
+      readyState: el?.readyState ?? 0,
+      videoWidth: el?.videoWidth ?? 0,
+      decodedFrames: el ? decodedFrames(el) : null,
+      pixels: pixelProbe.probe(el, nowMs),
+    });
+    if (!switching) {
+      const f = nextFallback(d, tried, (x) => (x === "mirror" ? target === focusScreen : x === "transcode" || mediaLayer !== null));
+      if (f) applyFallback(f, target, nowMs);
+    }
+    if (mediaOn && mediaLayer && el) {
+      // where the screen is: rig-local spec -> refSpace (three's world)
+      const spec = target.screenLocal();
+      const k = playerScale;
+      eyes.updateMatrixWorld(true);
+      eyes.getWorldQuaternion(tmpQ);
+      const flat = !target.immersive();
+      if (flat) eyes.localToWorld(tmpV.set(0, spec.centre.y * k, spec.centre.z * k));
+      else eyes.getWorldPosition(tmpV);
+      const p = focusScreen ? focusScreen.current().projection : (player?.currentProjection() ?? "flat");
+      const ok = mediaLayer.show(el, p, { position: { x: tmpV.x, y: tmpV.y, z: tmpV.z }, orientation: { x: tmpQ.x, y: tmpQ.y, z: tmpQ.z, w: tmpQ.w }, widthM: spec.widthM * k, heightM: spec.heightM * k }, elementId(el));
+      if (!ok) {
+        console.warn(`[webxr] picture: media layer ${mediaLayer.status}`);
+        fallbackNote = fallbackNote.replace("media layer", `media layer ${mediaLayer.status}`);
+        mediaOff(target);
+      }
+    }
+  };
   const debugFrame = (nowMs: number) => {
+    pictureFrame(nowMs);
     videoDebug.frame(probeVideo(nowMs), o.settings.videoDebug, nowMs);
     // also in the console, for remote devtools: once per new problem
     const problem = videoDebug.stats.persistentProblem(nowMs);
@@ -787,6 +886,7 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
     offFocus();
     void stopPlayer();
     stopFocusScreen();
+    mediaLayer?.hide();
     session.removeEventListener("inputsourceschange", onInputs);
     lastQuery = ui.state.query;
     ui.dispose();

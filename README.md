@@ -105,7 +105,7 @@ Visualizer always go this way.
 |---|---|---|
 | Play | `vr` | `vr`: **Play in VR**, inside the running session (the session, and `window.stashXR`, stay alive). `handoff`: **Hand off to stash's player**, leaving VR (the two settings below). Audio-only scenes showing Spiral Visualizer always hand off. |
 | Fullscreen on play | `video` | With the hand-off: `video`: the bare `<video>` element (what headset browsers hand to their native VR player). `player`: stash's whole video.js player (controls and other plugins' overlays stay, but the browser may not offer its VR modes). `none`: open the scene page and play, no fullscreen. |
-| Video debug readout | off | On: a small readout 40° to the left (2 m away, eye height) whenever a video plays in VR / AR: the `<video>`'s readyState, network state and error, whether `currentTime` moves, frame size, texture uploads per second, where its `src` points, page / session visibility and the last frame-loop error. It also shows on its own, with the setting off, while the picture has been missing for 3 s (and the same text goes to the console as `[webxr] video problem`). |
+| Video debug readout | off | On: a small readout 40° to the left (2 m away, eye height) whenever a video plays in VR / AR: the `<video>`'s readyState, network state and error, whether `currentTime` moves, frame size, texture uploads and decoded frames per second, an 8 × 8 pixel probe, where its `src` points, page / session visibility, the last frame-loop error, and the **picture watch**'s diagnosis and the fallback it took (below). It also shows on its own, with the setting off, while the picture has been missing for 3 s or a fallback is in use (and the same text goes to the console as `[webxr] video problem` / `[webxr] picture: …`). |
 | Spiral visuals on play | `sbs180` | For audio-only scenes showing [Spiral Visualizer](https://github.com/rezreal/stash-spiral-visualizer) 0.4+: Play asks it for its visuals as a fullscreen video: `sbs180` fills your view, `sbs` is a smaller flat floating screen. `off`: always use Fullscreen on play. |
 
 ## Design
@@ -415,6 +415,30 @@ rendering the room and console with an ordinary camera). Not yet confirmed on th
   readout shows it), and how the room reads over the real one,
 - preview clips on a video texture in the Pico browser, and whether it
   allows preview sound inside the session,
+- the **picture watch** (0.6.2), for "sound, no picture": while a video
+  plays (focus mode or the in-VR player) it diagnoses
+  - *audio only* (time runs, `videoWidth` stays 0 for 2.5 s: the headset
+    does not decode the file's video codec) → first the **transcode**
+    fallback: stash's MP4 transcode (the in-VR player switches its own
+    element; in focus mode a muted mirror element plays it in step with the
+    page's video, which keeps the sound and the clock, restarting the
+    transcode with `start=` after a seek), then the media layer;
+  - *frames stopped* (time runs, `getVideoPlaybackQuality()` decodes no
+    frames for 2.5 s: stash's in-page element, or the whole page, stops
+    decoding behind the session) → in focus mode first the **direct mirror**:
+    an element of this plugin's own, outside the page, on the page video's
+    own stream (`currentSrc`), following its time (seeking when it drifts
+    0.4 s), pause and rate, silent (volume 0) while the page's video keeps
+    the sound; then the **media layer** fallback: a WebXR media layer (`XRMediaBinding`,
+    session feature `layers`, requested since 0.6.2) shows the element through
+    the browser's compositor, a quad for flat screens and an equirect layer
+    for 180° / 360°, behind three.js's projection layer, which leaves a
+    transparent hole where the screen is; then the transcode;
+  - *black* (frames decode but an 8 × 8 `drawImage` reads black or tainted
+    for 5 s) → media layer, then transcode.
+  Each fallback gets 5 s before the next is tried. Unverified on the Pico:
+  whether a media layer keeps decoding behind the session, the quad
+  layer's size convention, and stash honouring `start=` on its transcode.
 - focus mode: the page's video.js `<video>` on a texture while the page is
   behind the session, and `enter()` from a click on the page. First report
   (0.6.0): no picture in VR or AR. 0.6.1 adds the video readout (setting

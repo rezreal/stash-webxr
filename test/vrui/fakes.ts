@@ -1,0 +1,50 @@
+import type { NamedCount, SceneDetail, SceneQuery, SceneSource, SceneSummary } from "../../src/stash/scenes.ts";
+
+export function summary(id: number, p: Partial<SceneSummary> = {}): SceneSummary {
+  return { id: String(id), title: `Scene ${id}`, date: null, rating100: null, durationSec: 600, screenshot: `/scene/${id}/screenshot`, resumeSec: 0, playCount: 0, performers: [], ...p };
+}
+
+export function detail(id: number, p: Partial<SceneDetail> = {}): SceneDetail {
+  return { ...summary(id), details: "", studio: null, tags: [], markers: [], width: 1920, height: 1080, ...p };
+}
+
+/** a source with `total` scenes; records queries; calls can be held to test races */
+export function fakeSource(total = 40) {
+  const queries: SceneQuery[] = [];
+  const tags: NamedCount[] = [{ id: "t1", name: "Beach", count: 5 }, { id: "t2", name: "Night", count: 3 }];
+  const performers: NamedCount[] = [{ id: "p1", name: "Ann", count: 4 }];
+  let hold: Promise<void> | null = null;
+  const source: SceneSource = {
+    async findScenes(q, perPage) {
+      queries.push(q);
+      if (hold) await hold;
+      const start = (q.page - 1) * perPage;
+      const n = Math.max(0, Math.min(perPage, total - start));
+      return { count: total, scenes: Array.from({ length: n }, (_, i) => summary(start + i + 1)) };
+    },
+    async findScene(id) {
+      return id === "404" ? null : detail(Number(id));
+    },
+    async topTags() {
+      return tags;
+    },
+    async topPerformers() {
+      return performers;
+    },
+  };
+  return {
+    source,
+    queries,
+    setTotal: (n: number) => (total = n),
+    holdNext() {
+      let release!: () => void;
+      hold = new Promise((r) => (release = r));
+      return () => {
+        hold = null;
+        release();
+      };
+    },
+  };
+}
+
+export const tick = () => new Promise((r) => setTimeout(r, 0));

@@ -1,0 +1,5 @@
+node_modules/
+dist/
+plugin/webxr.js
+plugin/assets/webxr-three.js
+.claude/

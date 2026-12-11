@@ -1,0 +1,188 @@
+/* WebXR. Everything is scoped under .webxr-* (the navbar button, the Enter VR
+   dialog, the hand-off overlays), so stash's own pages are never affected.
+   Fits stash's dark Bootstrap 4 theme. Inside VR everything is drawn on a
+   canvas, not styled here. */
+
+.webxr-nav,
+.webxr-dialog,
+.webxr-play-overlay,
+.webxr-back-pill {
+  --wx-text: #f5f8fa;
+  --wx-muted: #a7b6c2;
+  --wx-panel: #202b33;
+  --wx-border: rgba(138, 155, 168, 0.25);
+  --wx-accent: #2b95d6;
+  --wx-ok: #3fb950;
+  --wx-bad: #e5534b;
+}
+
+.webxr-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  color: var(--wx-text);
+}
+.webxr-nav-icon {
+  display: block;
+}
+@media (max-width: 575px) {
+  .webxr-nav-label {
+    display: none;
+  }
+}
+
+.webxr-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1060;
+  background: rgba(0, 0, 0, 0.6);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 5vh 1rem;
+  overflow-y: auto;
+}
+.webxr-dialog {
+  width: min(40rem, 100%);
+  background: var(--wx-panel);
+  color: var(--wx-text);
+  border: 1px solid var(--wx-border);
+  border-radius: 0.5rem;
+  padding: 1.25rem 1.5rem;
+  box-shadow: 0 1rem 3rem rgba(0, 0, 0, 0.5);
+  outline: none;
+}
+.webxr-dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 1rem;
+}
+.webxr-dialog h2 {
+  font-size: 1.4rem;
+  margin: 0;
+}
+.webxr-dialog h3 {
+  font-size: 1rem;
+  margin: 1rem 0 0.4rem;
+}
+.webxr-close {
+  background: none;
+  border: 0;
+  color: var(--wx-muted);
+  font-size: 1.6rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.webxr-enter {
+  display: block;
+  width: 100%;
+  padding: 0.9rem;
+  font-size: 1.3rem;
+  font-weight: 600;
+  color: #fff;
+  background: var(--wx-accent);
+  border: 0;
+  border-radius: 0.4rem;
+  cursor: pointer;
+}
+.webxr-enter:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.webxr-help {
+  margin: 1rem 0;
+  padding-left: 1.2rem;
+  color: var(--wx-muted);
+}
+.webxr-muted {
+  color: var(--wx-muted);
+}
+.webxr-ok {
+  color: var(--wx-ok);
+}
+.webxr-bad {
+  color: var(--wx-bad);
+}
+p.webxr-bad,
+p.webxr-muted {
+  margin: 0.6rem 0 0;
+}
+.webxr-details summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.webxr-caps {
+  width: 100%;
+  font-size: 0.85rem;
+  margin-top: 0.5rem;
+}
+.webxr-caps th {
+  font-weight: normal;
+  color: var(--wx-muted);
+  padding: 0.15rem 0.75rem 0.15rem 0;
+  vertical-align: top;
+  white-space: nowrap;
+}
+.webxr-caps td {
+  word-break: break-word;
+}
+.webxr-copy,
+.webxr-play-close,
+.webxr-back-pill button {
+  margin-top: 0.75rem;
+  background: transparent;
+  color: var(--wx-text);
+  border: 1px solid var(--wx-border);
+  border-radius: 0.3rem;
+  padding: 0.3rem 0.8rem;
+  cursor: pointer;
+}
+
+.webxr-play-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1070;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  background: rgba(0, 0, 0, 0.55);
+}
+.webxr-play-button {
+  font-size: 2rem;
+  font-weight: 600;
+  padding: 1.2rem 2.4rem;
+  color: #fff;
+  background: var(--wx-accent);
+  border: 0;
+  border-radius: 0.6rem;
+  cursor: pointer;
+}
+
+.webxr-back-pill {
+  position: fixed;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 1065;
+  display: flex;
+  gap: 0.25rem;
+  background: var(--wx-panel);
+  border: 1px solid var(--wx-border);
+  border-radius: 2rem;
+  padding: 0.25rem;
+  box-shadow: 0 0.5rem 1.5rem rgba(0, 0, 0, 0.5);
+}
+.webxr-back-pill button {
+  margin: 0;
+  border: 0;
+  border-radius: 2rem;
+  font-size: 1.1rem;
+  padding: 0.5rem 1rem;
+}
+.webxr-back-pill button:first-child {
+  background: var(--wx-accent);
+  color: #fff;
+  font-weight: 600;
+}

@@ -1,0 +1,134 @@
+// Enter VR: requests the immersive session (first thing in the click, which
+// requestSession's user-activation rule demands), loads the three.js chunk
+// (normally preloaded when the dialog opened), starts the app, and wires
+// Play to the hand-off. One session at a time.
+import type { StashXRControl } from "./contract.ts";
+import { handOff, type HandoffEnv, type PlayerLike, type VideoLike } from "./play/handoff.ts";
+import { clearOverlays, offerBackToVR, showPlayButton } from "./play/overlay.ts";
+import type { WebXRSettings } from "./settings.ts";
+import { stashSceneSource } from "./stash/scenes.ts";
+import { stashUrl } from "./stash/url.ts";
+import { pluginApi, type History } from "./ui/pluginApi.ts";
+import type { RunningApp } from "./xr/api.ts";
+import { OPTIONAL_FEATURES, saveFacts, type CapabilityRow } from "./xr/capabilities.ts";
+import { loadChunk } from "./xr/loader.ts";
+
+const VIDEO_PLAYER_ID = "VideoJsPlayer";
+
+let control: StashXRControl | null = null;
+let history: History | null = null;
+let running: RunningApp | null = null;
+let starting = false;
+let last: { settings: WebXRSettings; probeRows: CapabilityRow[] } | null = null;
+const listeners = new Set<() => void>();
+
+export function setControl(c: StashXRControl): void {
+  control = c;
+}
+
+/** stash's router history, captured by the navbar button (a component, so it can use the hook) */
+export function setHistory(h: History | null): void {
+  history = h;
+}
+
+export function vrActive(): boolean {
+  return running !== null || starting;
+}
+
+/** for the dialog: re-render when a session starts or ends */
+export function onVrChange(cb: () => void): () => void {
+  listeners.add(cb);
+  return () => void listeners.delete(cb);
+}
+
+function changed(): void {
+  for (const l of [...listeners]) l();
+}
+
+function navigate(path: string): void {
+  if (history) history.push(path);
+  else location.assign(stashUrl(path));
+}
+
+function findRoot(): (Element & { player?: unknown }) | null {
+  return document.getElementById(VIDEO_PLAYER_ID);
+}
+
+function findPlayer(): PlayerLike | null {
+  const own = findRoot()?.player;
+  if (own && typeof (own as PlayerLike).currentTime === "function") return own as PlayerLike;
+  try {
+    const p = pluginApi()?.utils?.InteractiveUtils?.getPlayer?.();
+    if (p && typeof (p as PlayerLike).currentTime === "function") return p as PlayerLike;
+  } catch {
+    // no player yet
+  }
+  return null;
+}
+
+function handoffEnv(app: RunningApp): HandoffEnv {
+  return {
+    navigate,
+    endSession: () => app.end(),
+    findVideo: () => (findRoot()?.querySelector("video") as VideoLike | null) ?? null,
+    findPlayer,
+    showPlayButton,
+    sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+    now: () => Date.now(),
+    log: (...a) => console.warn(...a),
+  };
+}
+
+export async function enterVR(settings: WebXRSettings, probeRows: CapabilityRow[]): Promise<void> {
+  if (running || starting) return;
+  if (!control) throw new Error("webxr: not initialised");
+  const xr = navigator.xr;
+  if (!xr) throw new Error("This browser has no WebXR (navigator.xr).");
+  starting = true;
+  changed();
+  last = { settings, probeRows };
+  clearOverlays();
+  let session: XRSession | undefined;
+  try {
+    session = await xr.requestSession("immersive-vr", { optionalFeatures: [...OPTIONAL_FEATURES] });
+    const chunk = await loadChunk();
+    let appRef: RunningApp | null = null;
+    const app = await chunk.startApp({
+      session,
+      settings,
+      control,
+      source: stashSceneSource(),
+      probeRows,
+      onFacts: (f) => saveFacts(globalThis.localStorage, f),
+      onPlay: (sceneId, startSec) => {
+        if (!appRef) return;
+        void handOff(handoffEnv(appRef), sceneId, startSec, settings.fullscreen)
+          .then((result) => {
+            if (result !== "no-player") offerBackToVR(reenter);
+          })
+          .catch((err) => console.error("[webxr] hand-off failed", err));
+      },
+    });
+    appRef = app;
+    running = app;
+    void app.ended.then(() => {
+      running = null;
+      changed();
+    });
+  } catch (err) {
+    if (session) await session.end().catch(() => undefined);
+    throw err;
+  } finally {
+    starting = false;
+    changed();
+  }
+}
+
+/** "Back to VR" after a scene: same settings as last time */
+function reenter(): void {
+  if (!last) return;
+  enterVR(last.settings, last.probeRows).catch((err) => {
+    console.error("[webxr] could not re-enter VR", err);
+    alert(`Could not enter VR: ${err instanceof Error ? err.message : String(err)}`);
+  });
+}

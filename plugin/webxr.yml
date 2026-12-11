@@ -1,0 +1,44 @@
+name: WebXR
+description: >-
+  Browse stash inside an immersive WebXR session on a headset browser (made
+  for the Pico browser): a calm room with a panel of scenes - search, sort,
+  tag / performer / rating filters, recently played, scene details and
+  markers - pointed at with the controller ray or a hand pinch. Play leaves VR
+  and starts the scene in stash's own player, fullscreen, where the browser's
+  native VR video player (SBS / 180 degrees) takes over. "VR" in the navbar.
+  Other plugins can follow the session through window.stashXR.
+version: 0.1.0
+url: https://github.com/rezreal/stash-webxr
+
+ui:
+  javascript:
+    - webxr.js
+  css:
+    - webxr.css
+  # three.js and the immersive app (plugin/assets/webxr-three.js), loaded
+  # lazily, served at /plugin/webxr/assets/...
+  assets:
+    /: assets
+
+settings:
+  fullscreen:
+    displayName: Fullscreen on play
+    description: >-
+      What Play makes fullscreen after leaving VR. video (default): the bare
+      <video> element, which is what headset browsers hand to their native
+      VR video player. player: stash's whole player (video.js controls and
+      other plugins' overlays stay visible, but the browser may not offer its
+      VR modes). none: just open the scene page and start playing.
+    type: STRING
+  panelDistance:
+    displayName: Panel distance (m)
+    description: >-
+      How far in front of you the scene panel stands. Default 2.2, between
+      1.2 and 5.
+    type: NUMBER
+  perPage:
+    displayName: Scenes per page
+    description: >-
+      Scenes on one page of the grid: 8, 12 (default) or 16 - larger pages
+      mean smaller tiles.
+    type: NUMBER

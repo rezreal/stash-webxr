@@ -1,0 +1,245 @@
+// The VR browser's state and behaviour, independent of three.js and canvas:
+// actions in (from a pointer's select, the thumbstick, squeeze), state and
+// widgets out, data from a SceneSource. Tested with a fake source.
+import { DEFAULT_QUERY, SORT_ORDER, type SceneQuery, type SceneSource } from "../stash/scenes.ts";
+import type { CapabilityRow } from "../xr/capabilities.ts";
+import { KEY_BACKSPACE, KEY_CLEAR, KEY_ENTER, layout, pageCount, type UiState } from "./layout.ts";
+import type { Action, View, Widget } from "./widgets.ts";
+
+export interface VrUiOptions {
+  source: SceneSource;
+  perPage: number;
+  /** Play / Resume / a marker: leave VR and play */
+  onPlay(sceneId: string, startSec: number): void;
+  onExit(): void;
+  onRecenter(): void;
+  /** rows for the XR info view, read when it is shown */
+  infoRows(): CapabilityRow[];
+  /** something visible changed: redraw */
+  onChange(): void;
+  /** where the query was left last time (kept across sessions by the caller) */
+  initialQuery?: SceneQuery;
+  random?: () => number;
+}
+
+const MAX_QUERY = 60;
+
+function errorText(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+export class VrUi {
+  state: UiState;
+  private readonly o: VrUiOptions;
+  private widgetsCache: Widget[] | null = null;
+  private listToken = 0;
+  private detailToken = 0;
+  private disposed = false;
+
+  constructor(o: VrUiOptions) {
+    this.o = o;
+    const query = { ...(o.initialQuery ?? DEFAULT_QUERY) };
+    this.state = {
+      view: "browse",
+      previous: "browse",
+      query,
+      draftQ: query.q,
+      list: { status: "idle" },
+      detail: { status: "idle" },
+      tags: { status: "idle" },
+      performers: { status: "idle" },
+    };
+  }
+
+  /** first load; call once */
+  start(): void {
+    void this.loadList();
+    // names for the filter summary line, and the filter view is instant later
+    void this.loadNamed("tags");
+    void this.loadNamed("performers");
+  }
+
+  dispose(): void {
+    this.disposed = true;
+  }
+
+  widgets(): Widget[] {
+    if (!this.widgetsCache) {
+      const infoRows = this.state.view === "info" ? this.o.infoRows() : [];
+      this.widgetsCache = layout(this.state, { perPage: this.o.perPage, infoRows });
+    }
+    return this.widgetsCache;
+  }
+
+  /** re-read infoRows etc. */
+  refresh(): void {
+    this.changed();
+  }
+
+  private set(patch: Partial<UiState>): void {
+    if (this.disposed) return;
+    this.state = { ...this.state, ...patch };
+    this.changed();
+  }
+
+  private changed(): void {
+    this.widgetsCache = null;
+    this.o.onChange();
+  }
+
+  private go(view: View): void {
+    if (view === this.state.view) return;
+    const previous = this.state.view === "browse" || this.state.view === "detail" ? this.state.view : this.state.previous;
+    this.set({ view, previous });
+  }
+
+  private setQuery(patch: Partial<SceneQuery>, resetPage = true): void {
+    const query = { ...this.state.query, ...patch };
+    if (resetPage && patch.page === undefined) query.page = 1;
+    this.set({ query });
+    void this.loadList();
+  }
+
+  async loadList(): Promise<void> {
+    const token = ++this.listToken;
+    const prev = "value" in this.state.list ? this.state.list.value : undefined;
+    this.set({ list: { status: "loading", value: prev } });
+    try {
+      const value = await this.o.source.findScenes(this.state.query, this.o.perPage);
+      if (token !== this.listToken) return;
+      // past the last page (filters narrowed, scenes deleted): go to the last one
+      const pages = pageCount(value.count, this.o.perPage);
+      if (value.count > 0 && this.state.query.page > pages) {
+        this.set({ query: { ...this.state.query, page: pages } });
+        return this.loadList();
+      }
+      this.set({ list: { status: "ready", value } });
+    } catch (err) {
+      if (token !== this.listToken) return;
+      this.set({ list: { status: "error", error: errorText(err) } });
+    }
+  }
+
+  private async loadDetail(id: string): Promise<void> {
+    const token = ++this.detailToken;
+    this.set({ detail: { status: "loading" } });
+    try {
+      const scene = await this.o.source.findScene(id);
+      if (token !== this.detailToken) return;
+      this.set({ detail: scene ? { status: "ready", value: scene } : { status: "error", error: "not found" } });
+    } catch (err) {
+      if (token !== this.detailToken) return;
+      this.set({ detail: { status: "error", error: errorText(err) } });
+    }
+  }
+
+  private async loadNamed(which: "tags" | "performers"): Promise<void> {
+    const current = this.state[which];
+    if (current.status === "loading" || current.status === "ready") return;
+    this.set({ [which]: { status: "loading" } } as Partial<UiState>);
+    try {
+      const value = which === "tags" ? await this.o.source.topTags() : await this.o.source.topPerformers();
+      this.set({ [which]: { status: "ready", value } } as Partial<UiState>);
+    } catch (err) {
+      this.set({ [which]: { status: "error", error: errorText(err) } } as Partial<UiState>);
+    }
+  }
+
+  /** a pointer selected a widget's action */
+  act(a: Action): void {
+    switch (a.type) {
+      case "shelf":
+        this.go("browse");
+        if (a.shelf !== this.state.query.shelf) this.setQuery({ shelf: a.shelf });
+        else if (this.state.list.status === "error") void this.loadList();
+        return;
+      case "view":
+        if (a.view === "search") this.set({ draftQ: this.state.query.q });
+        if (a.view === "filters") {
+          void this.loadNamed("tags");
+          void this.loadNamed("performers");
+        }
+        this.go(a.view);
+        return;
+      case "open":
+        this.go("detail");
+        void this.loadDetail(a.sceneId);
+        return;
+      case "play":
+        this.o.onPlay(a.sceneId, Math.max(0, a.startSec));
+        return;
+      case "page":
+        this.page(a.delta);
+        return;
+      case "sort": {
+        const i = SORT_ORDER.indexOf(this.state.query.sort);
+        const sort = SORT_ORDER[(i + 1) % SORT_ORDER.length]!;
+        const patch: Partial<SceneQuery> = { sort };
+        if (sort === "random") patch.randomSeed = Math.floor((this.o.random ?? Math.random)() * 1e8) + 1;
+        this.setQuery(patch);
+        return;
+      }
+      case "toggleTag": {
+        const ids = this.state.query.tagIds;
+        this.setQuery({ tagIds: ids.includes(a.tag.id) ? ids.filter((x) => x !== a.tag.id) : [...ids, a.tag.id] });
+        return;
+      }
+      case "togglePerformer": {
+        const ids = this.state.query.performerIds;
+        const id = a.performer.id;
+        this.setQuery({ performerIds: ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id] });
+        return;
+      }
+      case "rating":
+        if (a.value !== this.state.query.minRating) this.setQuery({ minRating: a.value });
+        return;
+      case "clearFilters":
+        this.setQuery({ tagIds: [], performerIds: [], minRating: 0 });
+        return;
+      case "key":
+        this.key(a.key);
+        return;
+      case "back":
+        this.back();
+        return;
+      case "retry":
+        void this.loadList();
+        return;
+      case "recenter":
+        this.o.onRecenter();
+        return;
+      case "exit":
+        this.o.onExit();
+        return;
+    }
+  }
+
+  private key(k: string): void {
+    const d = this.state.draftQ;
+    if (k === KEY_BACKSPACE) this.set({ draftQ: d.slice(0, -1) });
+    else if (k === KEY_CLEAR) this.set({ draftQ: "" });
+    else if (k === KEY_ENTER) {
+      const q = d.trim();
+      // a search always lands in the whole library
+      this.set({ view: "browse", previous: "browse" });
+      this.setQuery({ q, shelf: "library" });
+    } else if (d.length < MAX_QUERY) this.set({ draftQ: d + k });
+  }
+
+  /** thumbstick / Previous / Next */
+  page(delta: number): void {
+    if (this.state.view !== "browse") return;
+    const value = "value" in this.state.list ? this.state.list.value : undefined;
+    const pages = value ? pageCount(value.count, this.o.perPage) : 1;
+    const page = Math.min(pages, Math.max(1, this.state.query.page + delta));
+    if (page !== this.state.query.page) this.setQuery({ page }, false);
+  }
+
+  /** Back button / squeeze */
+  back(): void {
+    const v = this.state.view;
+    if (v === "browse") return;
+    if (v === "detail") this.set({ view: "browse", previous: "browse" });
+    else this.set({ view: this.state.previous === v ? "browse" : this.state.previous, previous: "browse" });
+  }
+}

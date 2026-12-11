@@ -28,6 +28,8 @@ import { Shelves, type CardHit } from "./shelves.ts";
 import { capacity } from "../room/shelfLayout.ts";
 import type { HudEntry, StashXRScreen } from "../contract.ts";
 import { FocusScreen } from "./focus.ts";
+import { VideoDebugPanel, elementFacts } from "./videoDebug.ts";
+import type { VideoProbe } from "../play/videoDebug.ts";
 import { hudPlaces, hudPx } from "../play/focus.ts";
 import { shelfLabel, type ListPage, type Loadable } from "../vrui/layout.ts";
 import { pageStep, type StickState } from "./stick.ts";
@@ -214,6 +216,44 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
   // --- in-VR player -------------------------------------------------------
   let player: ScenePlayer | null = null;
   const playerScale = passthrough ? AR_SHELF_SCALE : 1;
+  // the video readout: the setting shows it always, a lasting problem on its own
+  const videoDebug = new VideoDebugPanel();
+  eyes.add(videoDebug.mesh);
+  let frameError: { message: string; at: number } | null = null;
+  let loggedProblem: string | null = null;
+  const probeVideo = (nowMs: number): VideoProbe | null => {
+    const base = {
+      docVisibility: document.visibilityState,
+      sessionVisibility: session.visibilityState ?? "?",
+      blendMode: session.environmentBlendMode ?? "?",
+      frameError: frameError && nowMs - frameError.at < 10000 ? frameError.message : null,
+    };
+    const f = focusScreen;
+    if (f || o.focusOnly) {
+      return {
+        mode: "focus",
+        requested: !!f,
+        ...elementFacts(f?.element() ?? null),
+        uploads: f?.uploads() ?? 0,
+        screenVisible: f?.screenVisible ?? false,
+        projection: f?.current().projection ?? "-",
+        ...base,
+      };
+    }
+    if (player) {
+      return { mode: "player", requested: true, ...elementFacts(player.video), uploads: player.uploads(), screenVisible: true, projection: player.currentProjection(), ...base };
+    }
+    return null;
+  };
+  const debugFrame = (nowMs: number) => {
+    videoDebug.frame(probeVideo(nowMs), o.settings.videoDebug, nowMs);
+    // also in the console, for remote devtools: once per new problem
+    const problem = videoDebug.stats.persistentProblem(nowMs);
+    if (problem !== loggedProblem) {
+      loggedProblem = problem;
+      if (problem) console.warn(`[webxr] video problem: ${problem}\n${videoDebug.text(nowMs)}`);
+    }
+  };
   let prefs: PlayerPrefs = DEFAULT_PREFS;
   o.source
     .uiConfig()
@@ -537,6 +577,7 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
     } catch (err) {
       // one bad frame can be a glitch; several in a row is a broken app: get the user out
       console.error("[webxr] frame failed", err);
+      frameError = { message: err instanceof Error ? err.message : String(err), at: performance.now() };
       if (++errors >= 3) fail(`VR stopped after an error: ${err instanceof Error ? err.message : String(err)}`);
     }
   };
@@ -618,6 +659,7 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
     shelves.update(sec, lastSec ? Math.min(0.1, sec - lastSec) : 0);
     lastSec = sec;
     world.update(sec);
+    debugFrame(performance.now());
     renderer.render(scene, camera);
   };
 
@@ -655,6 +697,7 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
       }
       hudViews.clear();
       hudGeo.dispose();
+      videoDebug.dispose();
       renderer.dispose();
       resolveEnded();
     }, 0);

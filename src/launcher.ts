@@ -20,6 +20,8 @@ let control: StashXRControl | null = null;
 let history: History | null = null;
 let running: RunningApp | null = null;
 let starting = false;
+/** the plugin settings as the navbar button last read them, for sessions from stashXR.enter() */
+let pageSettings: WebXRSettings | null = null;
 let last: { settings: WebXRSettings; probeRows: CapabilityRow[]; mode: XRMode } | null = null;
 const listeners = new Set<() => void>();
 
@@ -30,6 +32,10 @@ export function setControl(c: StashXRControl): void {
 /** stash's router history, captured by the navbar button (a component, so it can use the hook) */
 export function setHistory(h: History | null): void {
   history = h;
+}
+
+export function setSettings(s: WebXRSettings): void {
+  pageSettings = s;
 }
 
 export function vrActive(): boolean {
@@ -153,7 +159,7 @@ export async function enterForContract(mode: "vr" | "ar"): Promise<boolean> {
   if (running) return true;
   if (starting) return false;
   try {
-    await enterVR(last?.settings ?? DEFAULT_SETTINGS, last?.probeRows ?? [], mode === "ar" ? "immersive-ar" : "immersive-vr", true);
+    await enterVR(pageSettings ?? last?.settings ?? DEFAULT_SETTINGS, last?.probeRows ?? [], mode === "ar" ? "immersive-ar" : "immersive-vr", true);
     return running !== null;
   } catch (err) {
     console.warn("[webxr] stashXR.enter refused", err);

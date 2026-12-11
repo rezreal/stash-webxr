@@ -70,8 +70,6 @@ export class FocusScreen {
       this.texture?.dispose();
       this.texture = v ? new THREE.VideoTexture(v) : null;
       if (this.texture) this.texture.colorSpace = THREE.SRGBColorSpace;
-      this.material.map = this.texture;
-      this.material.needsUpdate = true;
       this.lastVideoTime = -1;
     }
     const { w, h } = this.size();
@@ -82,13 +80,34 @@ export class FocusScreen {
       this.projection = p;
       buildProjection(this.group, this.material, p, w, h);
     }
-    // nothing until the element has a picture (a black quad would be a distraction too)
-    this.group.visible = !!v && v.readyState >= 2;
+    // a black screen until the element has a picture, so where it is (and that it is) shows
+    const ready = !!v && v.readyState >= 2;
+    this.group.visible = !!v;
+    const map = ready ? this.texture : null;
+    if (this.material.map !== map) {
+      this.material.map = map;
+      this.material.color.set(map ? 0xffffff : 0x000000);
+      this.material.needsUpdate = true;
+    }
     // requestVideoFrameCallback may not fire while the page is behind an immersive session
     if (v && this.texture && v.readyState >= 2 && v.currentTime !== this.lastVideoTime) {
       this.lastVideoTime = v.currentTime;
       this.texture.needsUpdate = true;
     }
+  }
+
+  /** the element shown now, for the readout */
+  element(): HTMLVideoElement | null {
+    return this.el;
+  }
+
+  /** texture uploads so far (each needsUpdate bumps the version), for the readout */
+  uploads(): number {
+    return this.texture?.version ?? 0;
+  }
+
+  get screenVisible(): boolean {
+    return this.group.visible && this.material.map !== null;
   }
 
   current(): { projection: Projection; w: number; h: number } {

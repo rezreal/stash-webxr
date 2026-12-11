@@ -250,6 +250,15 @@ export class ScenePlayer {
     this.hitProxy = null;
   }
 
+  /** texture uploads so far, for the readout */
+  uploads(): number {
+    return this.texture.version;
+  }
+
+  currentProjection(): Projection {
+    return this.projection;
+  }
+
   /** whether the player fills the view (sphere): the room is hidden then */
   immersive(): boolean {
     return shapeOf(this.projection) !== "flat";

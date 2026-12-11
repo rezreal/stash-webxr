@@ -3,7 +3,7 @@
 // in stash's render: it only returns elements. The button component also
 // hands stash's router history to the launcher, so Play can navigate to the
 // scene without a page reload.
-import { setHistory } from "../launcher.ts";
+import { setHistory, setSettings } from "../launcher.ts";
 import { parseSettings } from "../settings.ts";
 import { pluginApi, usePluginSettings } from "../ui/pluginApi.ts";
 import { VrDialog } from "./VrDialog.tsx";
@@ -28,6 +28,8 @@ export function VrNavButton() {
   const settings = parseSettings(usePluginSettings());
   const [open, setOpen] = React.useState(false);
   const [visible, setVisible] = React.useState(false);
+  // stashXR.enter() sessions start from other plugins' pages: they use these
+  setSettings(settings);
   React.useEffect(() => {
     setHistory(history);
   }, [history]);

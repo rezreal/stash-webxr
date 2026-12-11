@@ -105,6 +105,7 @@ Visualizer always go this way.
 |---|---|---|
 | Play | `vr` | `vr`: **Play in VR**, inside the running session (the session, and `window.stashXR`, stay alive). `handoff`: **Hand off to stash's player**, leaving VR (the two settings below). Audio-only scenes showing Spiral Visualizer always hand off. |
 | Fullscreen on play | `video` | With the hand-off: `video`: the bare `<video>` element (what headset browsers hand to their native VR player). `player`: stash's whole video.js player (controls and other plugins' overlays stay, but the browser may not offer its VR modes). `none`: open the scene page and play, no fullscreen. |
+| Video debug readout | off | On: a small readout 40° to the left (2 m away, eye height) whenever a video plays in VR / AR: the `<video>`'s readyState, network state and error, whether `currentTime` moves, frame size, texture uploads per second, where its `src` points, page / session visibility and the last frame-loop error. It also shows on its own, with the setting off, while the picture has been missing for 3 s (and the same text goes to the console as `[webxr] video problem`). |
 | Spiral visuals on play | `sbs180` | For audio-only scenes showing [Spiral Visualizer](https://github.com/rezreal/stash-spiral-visualizer) 0.4+: Play asks it for its visuals as a fullscreen video: `sbs180` fills your view, `sbs` is a smaller flat floating screen. `off`: always use Fullscreen on play. |
 
 ## Design
@@ -337,8 +338,8 @@ seek and rate locks stay on the page). stash-webxr only displays it.
   before: the request waits for one) shows that video, and nothing else: in
   VR a near-black void without shelves, hall, console or covers; in AR only
   passthrough. `video()` is read every frame (stash's player can swap its
-  element); while it returns null, or the element has no picture yet, the
-  screen is hidden. The screen sits where the in-VR player puts it (flat
+  element); while it returns null the screen is hidden, and until the element
+  has a picture (readyState ≥ 2) it is a black screen. The screen sits where the in-VR player puts it (flat
   3.4 m ahead, 180° / 360° sphere; AR scaled 0.6), the projection is guessed
   as in library playback from the scene's file names, tags and the frame's
   aspect, and the user's per-scene **View** choice still wins.
@@ -394,7 +395,11 @@ rendering the room and console with an ordinary camera). Not yet confirmed on th
 - preview clips on a video texture in the Pico browser, and whether it
   allows preview sound inside the session,
 - focus mode: the page's video.js `<video>` on a texture while the page is
-  behind the session, and `enter()` from a click on the page.
+  behind the session, and `enter()` from a click on the page. First report
+  (0.6.0): no picture in VR or AR. 0.6.1 adds the video readout (setting
+  **Video debug readout**) to find out why: a page the browser counts as
+  hidden during the session would stop the video's frames (a desktop test
+  shows exactly that: time stops, texture uploads drop to 0).
 
 ## License
 

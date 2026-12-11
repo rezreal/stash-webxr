@@ -13,9 +13,11 @@ export interface WebXRSettings {
   fullscreen: FullscreenMode;
   /** Spiral Visualizer's VR video on Play, when the spiral shows for the scene */
   spiralVr: SpiralStereo;
+  /** show the in-session video readout always (it also shows on its own while the picture is missing) */
+  videoDebug: boolean;
 }
 
-export const DEFAULT_SETTINGS: WebXRSettings = { player: "vr", fullscreen: "video", spiralVr: "sbs180" };
+export const DEFAULT_SETTINGS: WebXRSettings = { player: "vr", fullscreen: "video", spiralVr: "sbs180", videoDebug: false };
 
 export function parseSettings(raw: Record<string, unknown> | undefined | null): WebXRSettings {
   const r = raw ?? {};
@@ -25,5 +27,6 @@ export function parseSettings(raw: Record<string, unknown> | undefined | null): 
   const spiralVr: SpiralStereo = sv === "sbs" || sv === "off" ? sv : "sbs180";
   const pl = typeof r.player === "string" ? r.player.trim().toLowerCase() : "";
   const player: PlayerMode = pl === "handoff" || pl === "hand-off" ? "handoff" : "vr";
-  return { player, fullscreen, spiralVr };
+  const videoDebug = r.videoDebug === true || r.videoDebug === "true";
+  return { player, fullscreen, spiralVr, videoDebug };
 }

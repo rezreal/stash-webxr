@@ -12,7 +12,7 @@ description: >-
   Also in AR (passthrough) where the headset browser supports it.
   Other plugins can follow the session through window.stashXR, and show
   their own page video in it, distraction-free (focus mode).
-version: 0.6.0
+version: 0.6.1
 url: https://github.com/rezreal/stash-webxr
 
 ui:
@@ -56,3 +56,12 @@ settings:
       your view. sbs: side by side on a flat floating screen (smaller).
       off: always use the Fullscreen on play setting instead.
     type: STRING
+  videoDebug:
+    displayName: Video debug readout
+    description: >-
+      Shows a small readout 40 degrees to the left inside VR / AR while a
+      video plays (the in-VR player, or another plugin's video in focus
+      mode): the video element's state, whether its time moves, texture
+      uploads per second. It also shows on its own, without this setting,
+      while the picture is missing for 3 seconds.
+    type: BOOLEAN

@@ -219,6 +219,32 @@ export function drawPanel(ctx: CanvasRenderingContext2D, widgets: readonly Widge
         roundRect(ctx, w.rect, 18);
         ctx.fill();
         break;
+      case "slider": {
+        // a track through the middle third, filled to value, ticks across it, a knob
+        const th = Math.max(16, Math.round(w.rect.h / 3));
+        const track = { x: w.rect.x, y: w.rect.y + (w.rect.h - th) / 2, w: w.rect.w, h: th };
+        ctx.fillStyle = hover ? C.buttonHover : C.button;
+        roundRect(ctx, track, th / 2);
+        ctx.fill();
+        const v = Math.min(1, Math.max(0, w.value));
+        if (v > 0) {
+          ctx.fillStyle = C.primary;
+          roundRect(ctx, { ...track, w: Math.max(th, track.w * v) }, th / 2);
+          ctx.fill();
+        }
+        ctx.fillStyle = C.text;
+        for (const t of w.ticks ?? []) ctx.fillRect(Math.round(track.x + track.w * t) - 2, w.rect.y + 8, 4, w.rect.h - 16);
+        const kx = track.x + track.w * v;
+        const ky = w.rect.y + w.rect.h / 2;
+        ctx.beginPath();
+        ctx.arc(kx, ky, th * 0.9, 0, Math.PI * 2);
+        ctx.fillStyle = C.field;
+        ctx.fill();
+        ctx.strokeStyle = hover ? C.focus : C.primary;
+        ctx.lineWidth = 5;
+        ctx.stroke();
+        break;
+      }
     }
   }
 }

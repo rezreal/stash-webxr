@@ -12,8 +12,8 @@
 import * as THREE from "three";
 import { VrUi } from "../vrui/controller.ts";
 import { ImageCache, drawPanel } from "../vrui/draw.ts";
-import { CANVAS_H, CANVAS_W, hitTest, uvToCanvas, type Widget } from "../vrui/widgets.ts";
-import type { SceneQuery } from "../stash/scenes.ts";
+import { CANVAS_H, CANVAS_W, hitTest, sliderValue, uvToCanvas, type PlayerCmd, type Widget } from "../vrui/widgets.ts";
+import type { SceneDetail, SceneQuery } from "../stash/scenes.ts";
 import type { RunningApp, StartOptions } from "./api.ts";
 import { factsRows, sessionFacts, type CapabilityRow, type SessionFacts } from "./capabilities.ts";
 import { CONSOLE_DIST, CONSOLE_DROP, CONSOLE_TILT, PANEL_H, PANEL_W, defaultRig, rigFromPose, type Rig } from "./placement.ts";
@@ -24,6 +24,9 @@ import type { StashXRScreen } from "../contract.ts";
 import { shelfLabel, type ListPage, type Loadable } from "../vrui/layout.ts";
 import { pageStep, type StickState } from "./stick.ts";
 import { firstPoseWatchdog } from "./escape.ts";
+import { ScenePlayer } from "./player.ts";
+import { DEFAULT_PREFS, parsePrefs, type PlayerPrefs } from "../play/progress.ts";
+import { playRoute, spiralInstalled } from "../play/route.ts";
 
 /** shelves at 3 m * this in AR */
 const AR_SHELF_SCALE = 0.6;
@@ -48,6 +51,8 @@ interface Pointer {
   ray: THREE.Line;
   cursor: THREE.Mesh;
   hovered: Widget | undefined;
+  /** canvas px under the ray on the console, for sliders */
+  px: { x: number; y: number } | undefined;
   card: CardHit | null;
   stick: StickState;
 }
@@ -136,6 +141,24 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
   };
 
   const screen = (): StashXRScreen => {
+    if (player) {
+      // the video screen (or the stand-in plane ahead on a sphere), see projection.ts screenSpec
+      const spec = player.screenLocal();
+      const k = player.group.scale.x;
+      eyes.updateMatrixWorld(true);
+      const origin = eyes.localToWorld(new THREE.Vector3(0, spec.centre.y * k, spec.centre.z * k));
+      const q = eyes.getWorldQuaternion(new THREE.Quaternion());
+      const right = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
+      const up = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
+      return {
+        origin: { x: origin.x, y: origin.y, z: origin.z },
+        right: { x: right.x, y: right.y, z: right.z },
+        up: { x: up.x, y: up.y, z: up.z },
+        widthM: spec.widthM * k,
+        heightM: spec.heightM * k,
+        viewport: spec.viewport,
+      };
+    }
     panel.updateMatrixWorld(true);
     const e = panel.matrixWorld.elements;
     const right = new THREE.Vector3(e[0], e[1], e[2]).normalize();
@@ -169,6 +192,83 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
   const images = new ImageCache(() => (dirty = true));
   let ending = false;
   const libraryPerPage = capacity("library");
+
+  // --- in-VR player -------------------------------------------------------
+  let player: ScenePlayer | null = null;
+  const playerScale = passthrough ? AR_SHELF_SCALE : 1;
+  let prefs: PlayerPrefs = DEFAULT_PREFS;
+  o.source
+    .uiConfig()
+    .then((u) => (prefs = parsePrefs(u)))
+    .catch(() => {
+      // stash's defaults
+    });
+  const storage = (() => {
+    try {
+      return globalThis.localStorage;
+    } catch {
+      return undefined;
+    }
+  })();
+  /** lights of the hall, to dim them while a scene plays on the flat screen */
+  const lights: { light: THREE.Light; intensity: number }[] = [];
+  world.group.traverse((obj) => {
+    if ((obj as THREE.Light).isLight) lights.push({ light: obj as THREE.Light, intensity: (obj as THREE.Light).intensity });
+  });
+  /** the hall's meshes as they were (AR hides them already); the lights stay on for the stand */
+  const hallMeshes = world.group.children.filter((c) => !(c as THREE.Light).isLight).map((c) => ({ obj: c, visible: c.visible }));
+  const setConsole = (visible: boolean) => {
+    panel.visible = visible;
+    stand.visible = visible;
+    dirty = true;
+  };
+  /** the room around the player: shelves away, the hall dimmed (flat) or hidden (sphere) */
+  const stageRoom = () => {
+    const p = player;
+    shelves.group.visible = !p;
+    for (const m of hallMeshes) m.obj.visible = m.visible && !(p && p.immersive());
+    for (const l of lights) l.light.intensity = l.intensity * (p ? 0.25 : 1);
+    if (p) shelves.setHovered(null);
+  };
+  const startPlayer = (scene: SceneDetail, startSec: number): boolean => {
+    if (ending) return false;
+    if (playRoute(o.settings, scene, spiralInstalled(globalThis)) !== "vr") return false;
+    void stopPlayer();
+    const p = new ScenePlayer({
+      scene,
+      startSec,
+      source: o.source,
+      prefs,
+      storage,
+      onChange: () => (playerChanged = true),
+      log: (...a) => console.warn(...a),
+    });
+    player = p;
+    // AR: closer, same apparent size, like the shelves
+    p.group.scale.setScalar(playerScale);
+    eyes.add(p.group);
+    stageRoom();
+    setConsole(true);
+    ui.showPlayer(p.view());
+    return true;
+  };
+  const stopPlayer = async (): Promise<void> => {
+    const p = player;
+    if (!p) return;
+    player = null;
+    eyes.remove(p.group);
+    stageRoom();
+    setConsole(true);
+    syncShelves = true;
+    await p.stop();
+  };
+  const playerCommand = (cmd: PlayerCmd, value?: number) => {
+    if (cmd.cmd === "hideConsole") return setConsole(!panel.visible);
+    player?.command(cmd, value);
+    if (cmd.cmd === "projection") stageRoom();
+    playerChanged = true;
+  };
+  let playerChanged = false;
   const ui = new VrUi({
     source: o.source,
     perPage: libraryPerPage,
@@ -179,6 +279,9 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
     },
     onRecenter: recenter,
     onExit: () => void endSession(),
+    playInVr: startPlayer,
+    onPlayer: playerCommand,
+    onStopPlayer: () => void stopPlayer(),
     onPlay: (sceneId, startSec) => {
       if (ending) return;
       ending = true;
@@ -197,17 +300,26 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
   const cursorMat = new THREE.MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0.9, depthTest: false });
 
   /** what the pointer's ray hits first: a console widget (or the console itself) or a cover card */
-  const hitFor = (p: Pointer): { widget: Widget | undefined; card: CardHit | null; point: THREE.Vector3 } | null => {
+  type Hit = { widget: Widget | undefined; card: CardHit | null; point: THREE.Vector3; px?: { x: number; y: number } };
+  const hitFor = (p: Pointer): Hit | null => {
     p.ctrl.updateMatrixWorld(true);
     tmpMat.identity().extractRotation(p.ctrl.matrixWorld);
     raycaster.ray.origin.setFromMatrixPosition(p.ctrl.matrixWorld);
     raycaster.ray.direction.set(0, 0, -1).applyMatrix4(tmpMat);
-    const onPanel = raycaster.intersectObject(panel, false)[0];
-    const card = shelves.raycast(raycaster);
+    const onPanel = panel.visible ? raycaster.intersectObject(panel, false)[0] : undefined;
+    const card = player ? null : shelves.raycast(raycaster);
     if (card && (!onPanel || card.distance < onPanel.distance)) return { widget: undefined, card, point: card.point };
-    if (!onPanel?.uv) return null;
+    if (!onPanel?.uv) {
+      // the video screen: a point for the cursor, nothing to press
+      const onScreen = player?.hitProxy ? raycaster.intersectObject(player.hitProxy, false)[0] : undefined;
+      return onScreen ? { widget: undefined, card: null, point: onScreen.point } : null;
+    }
     const px = uvToCanvas(onPanel.uv.x, onPanel.uv.y);
-    return { widget: px ? hitTest(ui.widgets(), px.x, px.y) : undefined, card: null, point: onPanel.point };
+    return { widget: px ? hitTest(ui.widgets(), px.x, px.y) : undefined, card: null, point: onPanel.point, px };
+  };
+  const press = (w: Widget, px: { x: number; y: number } | undefined) => {
+    if (!("action" in w)) return;
+    ui.act(w.action, w.kind === "slider" && px ? sliderValue(w.rect, px.x) : undefined);
   };
 
   const pickCard = (card: CardHit) => {
@@ -225,7 +337,7 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
     cursor.renderOrder = 10;
     scene.add(cursor);
     scene.add(ctrl);
-    const p: Pointer = { ctrl, source: null, ray, cursor, hovered: undefined, card: null, stick: { armed: true } };
+    const p: Pointer = { ctrl, source: null, ray, cursor, hovered: undefined, px: undefined, card: null, stick: { armed: true } };
     ctrl.addEventListener("connected", (e: { data?: XRInputSource }) => {
       p.source = e.data ?? null;
       // gaze-style sources have no ray worth drawing at the eye
@@ -243,10 +355,13 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
       // fresh hit: a transient pointer may not have had a frame of hover yet
       const hit = hitFor(p);
       if (hit?.card) return pickCard(hit.card);
+      // the console hidden while playing: any click brings it back
+      if (player && !panel.visible) return setConsole(true);
       const w = hit ? hit.widget : p.hovered;
-      if (w && "action" in w) ui.act(w.action);
+      if (w) press(w, hit ? hit.px : p.px);
     });
-    ctrl.addEventListener("squeeze", () => ui.back());
+    // while playing, grip hides / shows the console; otherwise it goes back
+    ctrl.addEventListener("squeeze", () => (player ? setConsole(!panel.visible) : ui.back()));
     return p;
   });
 
@@ -330,17 +445,25 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
         if (hit?.widget || card) pulse(p.source);
       }
       p.hovered = hit?.widget;
+      p.px = hit?.px;
       p.card = card;
       if (card) cardHover = card;
       if (p.hovered) hovered.add(p.hovered);
-      const axes = p.source.gamepad?.axes;
+      const axes = player ? undefined : p.source.gamepad?.axes;
       if (axes) {
         const step = pageStep(p.stick, axes);
         if (step) ui.page(step);
       }
     }
     if (before.length !== hovered.size || before.some((w) => !hovered.has(w))) dirty = true;
-    shelves.setHovered(cardHover);
+    if (!player) shelves.setHovered(cardHover);
+    if (player) {
+      player.frame();
+      if (playerChanged || Math.floor(player.video.currentTime || 0) !== ui.state.player?.timeSec) {
+        playerChanged = false;
+        ui.updatePlayer(player.view());
+      }
+    }
     if (syncShelves) {
       syncShelves = false;
       updateShelves();
@@ -365,6 +488,7 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
   session.addEventListener("inputsourceschange", onInputs);
   const teardown = () => {
     watchdog.cancel();
+    void stopPlayer();
     session.removeEventListener("inputsourceschange", onInputs);
     lastQuery = ui.state.query;
     ui.dispose();

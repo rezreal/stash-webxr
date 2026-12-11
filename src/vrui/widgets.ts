@@ -14,7 +14,20 @@ export interface Rect {
   h: number;
 }
 
-export type View = "home" | "detail" | "filters" | "search" | "info";
+export type View = "home" | "detail" | "filters" | "search" | "info" | "player";
+
+/** the in-VR player's console controls */
+export type PlayerCmd =
+  | { cmd: "toggle" }
+  | { cmd: "skip"; delta: number }
+  /** seek to where the bar was hit (the value act() gets) */
+  | { cmd: "seekBar" }
+  | { cmd: "seek"; sec: number }
+  /** volume where the bar was hit */
+  | { cmd: "volumeBar" }
+  | { cmd: "mute" }
+  | { cmd: "projection" }
+  | { cmd: "hideConsole" };
 
 export type Action =
   | { type: "view"; view: View }
@@ -31,7 +44,10 @@ export type Action =
   | { type: "back" }
   | { type: "recenter" }
   | { type: "retry" }
-  | { type: "exit" };
+  | { type: "exit" }
+  | { type: "player"; cmd: PlayerCmd }
+  /** leave the player for the scene's details */
+  | { type: "stopPlayer" };
 
 export type Tone = "text" | "muted" | "accent" | "error";
 
@@ -41,7 +57,9 @@ export type Widget =
   | { kind: "text"; rect: Rect; text: string; size: number; tone?: Tone; bold?: boolean; align?: "left" | "center" | "right"; maxLines?: number }
   | { kind: "image"; rect: Rect; url: string | null }
   | { kind: "field"; rect: Rect; text: string; placeholder: string }
-  | { kind: "box"; rect: Rect };
+  | { kind: "box"; rect: Rect }
+  /** a bar: value 0..1 filled; ticks (0..1) drawn over it; select reports where along it */
+  | { kind: "slider"; rect: Rect; value: number; action: Action; ticks?: number[] };
 
 export function hasAction(w: Widget): w is Extract<Widget, { action: Action }> {
   return "action" in w && !(w.kind === "button" && w.disabled);
@@ -64,6 +82,11 @@ export function hitTest(widgets: readonly Widget[], x: number, y: number): Widge
 export function uvToCanvas(u: number, v: number): { x: number; y: number } | undefined {
   if (!(u >= 0 && u <= 1 && v >= 0 && v <= 1)) return undefined;
   return { x: u * CANVAS_W, y: (1 - v) * CANVAS_H };
+}
+
+/** where along a slider canvas x is, 0..1 */
+export function sliderValue(r: Rect, x: number): number {
+  return Math.min(1, Math.max(0, (x - r.x) / r.w));
 }
 
 export function sameAction(a: Action | undefined, b: Action | undefined): boolean {

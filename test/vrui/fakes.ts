@@ -5,7 +5,7 @@ export function summary(id: number, p: Partial<SceneSummary> = {}): SceneSummary
 }
 
 export function detail(id: number, p: Partial<SceneDetail> = {}): SceneDetail {
-  return { ...summary(id), details: "", studio: null, tags: [], markers: [], width: 1920, height: 1080, ...p };
+  return { ...summary(id), details: "", studio: null, tags: [], markers: [], width: 1920, height: 1080, stream: `/scene/${id}/stream`, fileNames: [`scene${id}.mp4`], ...p };
 }
 
 /** a source with `total` scenes; records queries; calls can be held to test races */
@@ -34,6 +34,14 @@ export function fakeSource(total = 40) {
     async previewSound() {
       return false;
     },
+    async sceneStreams(id) {
+      return [{ url: `/scene/${id}/stream`, mime: "video/mp4", label: "Direct stream" }];
+    },
+    async uiConfig() {
+      return {};
+    },
+    async saveActivity() {},
+    async addPlay() {},
   };
   return {
     source,

@@ -122,10 +122,17 @@ export function VrDialog({ settings, onClose }: { settings: WebXRSettings; onClo
           <li>Grip (squeeze) goes back. Thumbstick up / down turns pages.</li>
           <li>Re-centre turns the room to where you are looking.</li>
           {probe?.canEnterAR && <li>Enter AR shows the shelves and console in your own room (passthrough), a little closer.</li>}
-          <li>
-            Play leaves VR and opens the scene fullscreen; switch to side-by-side or 180° in the headset browser's
-            video player. "Back to VR" on the page returns to where you were.
-          </li>
+          {settings.player === "vr" ? (
+            <li>
+              Play plays the scene right there: on a screen, or around you for 180° / 360° (View on the console
+              switches). Grip hides the console while it plays.
+            </li>
+          ) : (
+            <li>
+              Play leaves VR and opens the scene fullscreen; switch to side-by-side or 180° in the headset browser's
+              video player. "Back to VR" on the page returns to where you were.
+            </li>
+          )}
         </ul>
 
         <details className="webxr-details" open={!!probe && !probe.canEnter}>

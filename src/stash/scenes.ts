@@ -84,6 +84,17 @@ export interface SceneDetail extends SceneSummary {
   markers: Marker[];
   width: number | null;
   height: number | null;
+  /** the file's stream URL (stash's /scene/<id>/stream), for the in-VR player */
+  stream: string | null;
+  /** file basename and path: VR files are usually named for their projection */
+  fileNames: string[];
+}
+
+/** one of stash's sceneStreams: the direct stream and its transcodes */
+export interface SceneStream {
+  url: string;
+  mime: string;
+  label: string;
 }
 
 /** stash's FindFilterType + SceneFilterType for a query */
@@ -132,7 +143,26 @@ export const FIND_SCENE = `query StashWebXRScene($id: ID!) {
     studio { name }
     tags { id name }
     scene_markers { id title seconds primary_tag { name } }
+    files { path }
+    paths { stream }
   }
+}`;
+
+export const SCENE_STREAMS = `query StashWebXRStreams($id: ID!) {
+  sceneStreams(id: $id) { url mime_type label }
+}`;
+
+/** stash's own UI settings: trackActivity, minimumPlayPercent (Interface > Scene player) */
+export const UI_CONFIG = `query StashWebXRUiConfig {
+  configuration { ui }
+}`;
+
+export const SAVE_ACTIVITY = `mutation StashWebXRSaveActivity($id: ID!, $resume_time: Float, $playDuration: Float) {
+  sceneSaveActivity(id: $id, resume_time: $resume_time, playDuration: $playDuration)
+}`;
+
+export const ADD_PLAY = `mutation StashWebXRAddPlay($id: ID!) {
+  sceneAddPlay(id: $id) { count }
 }`;
 
 /** stash's "Enable sound" for scene previews (Settings > Interface > Scene wall) */
@@ -155,8 +185,8 @@ interface RawScene {
   rating100?: number | null;
   resume_time?: number | null;
   play_count?: number | null;
-  files?: { basename?: string; duration?: number; width?: number; height?: number }[];
-  paths?: { screenshot?: string | null; preview?: string | null };
+  files?: { basename?: string; path?: string; duration?: number; width?: number; height?: number }[];
+  paths?: { screenshot?: string | null; preview?: string | null; stream?: string | null };
   performers?: Named[];
   details?: string | null;
   studio?: { name?: string } | null;
@@ -201,6 +231,8 @@ export function toDetail(s: RawScene): SceneDetail {
       .sort((a, b) => a.seconds - b.seconds),
     width: finiteOrNull(file?.width),
     height: finiteOrNull(file?.height),
+    stream: s.paths?.stream || null,
+    fileNames: [file?.basename, file?.path].filter((n): n is string => !!n),
   };
 }
 
@@ -212,6 +244,12 @@ export interface SceneSource {
   topPerformers(): Promise<NamedCount[]>;
   /** whether stash's UI plays preview sound; false when unknown */
   previewSound(): Promise<boolean>;
+  /** the in-VR player's fallbacks when the direct stream does not play */
+  sceneStreams(id: string): Promise<SceneStream[]>;
+  /** stash's UI config (configuration.ui), for trackActivity / minimumPlayPercent */
+  uiConfig(): Promise<unknown>;
+  saveActivity(id: string, resumeSec: number, playDurationSec: number): Promise<void>;
+  addPlay(id: string): Promise<void>;
 }
 
 const TOP_N = 24;
@@ -238,6 +276,20 @@ export function stashSceneSource(opts: GraphQLOptions = {}): SceneSource {
     async previewSound() {
       const data = await graphqlRequest<{ configuration?: { interface?: { soundOnPreview?: boolean | null } } }>(PREVIEW_SOUND, {}, opts);
       return data.configuration?.interface?.soundOnPreview === true;
+    },
+    async sceneStreams(id) {
+      const data = await graphqlRequest<{ sceneStreams?: { url?: string; mime_type?: string | null; label?: string | null }[] }>(SCENE_STREAMS, { id }, opts);
+      return (data.sceneStreams ?? []).filter((x) => !!x.url).map((x) => ({ url: x.url!, mime: x.mime_type ?? "", label: x.label ?? "" }));
+    },
+    async uiConfig() {
+      const data = await graphqlRequest<{ configuration?: { ui?: unknown } }>(UI_CONFIG, {}, opts);
+      return data.configuration?.ui ?? null;
+    },
+    async saveActivity(id, resumeSec, playDurationSec) {
+      await graphqlRequest(SAVE_ACTIVITY, { id, resume_time: resumeSec, playDuration: playDurationSec }, opts);
+    },
+    async addPlay(id) {
+      await graphqlRequest(ADD_PLAY, { id }, opts);
     },
   };
 }

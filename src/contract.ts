@@ -8,8 +8,10 @@
 // unit vectors along its width (left -> right) and height (bottom -> top),
 // it faces the viewer along right x up, and it is flat. Outside a session
 // it is null. `viewport` says what the panel shows, in px with (0,0) at its
-// top-left: this plugin's panel shows its own UI (a 2048 x 1152 canvas), not
-// the stash page, so these are panel pixels. Matches Skilltree's
+// top-left. In the library that is the console (this plugin's own UI, a
+// 2048 x 1152 canvas, not the stash page); while the in-VR player plays a
+// scene it is the video screen and viewport is one eye's picture in video
+// px (on 180° / 360° a stand-in plane ahead, see play/projection.ts). Matches Skilltree's
 // "Contract with stash-webxr" (its README), including the optional eyeGaze
 // seam this plugin does not provide yet.
 //
@@ -43,7 +45,7 @@ export interface StashXR {
   onSession(cb: SessionListener): () => void;
   /** cb runs in every XR animation frame, before rendering; returns unsubscribe */
   onFrame(cb: FrameListener): () => void;
-  /** the main panel's plane, a fresh object per call; null outside a session */
+  /** the main panel's plane (the console, or the video screen while a scene plays), a fresh object per call; null outside a session */
   screen(): StashXRScreen | null;
   /** optional seam for real eye tracking (forward = -Z); not provided: WebXR has no eye-gaze API yet */
   eyeGaze?(frame: XRFrame, refSpace: XRReferenceSpace): XRPose | null;

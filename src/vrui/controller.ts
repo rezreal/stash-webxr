@@ -4,18 +4,28 @@
 // SceneSource. The shelves show one page of one list, picked in the console
 // menu: the library, Continue watching or Recently played, narrowed by
 // search and filters. Tested with a fake source.
-import { DEFAULT_QUERY, SORT_ORDER, type SceneQuery, type SceneSource } from "../stash/scenes.ts";
+import { DEFAULT_QUERY, SORT_ORDER, type SceneDetail, type SceneQuery, type SceneSource } from "../stash/scenes.ts";
 import type { CapabilityRow } from "../xr/capabilities.ts";
 import { KEY_BACKSPACE, KEY_CLEAR, KEY_ENTER, layout, pageCount, type UiState } from "./layout.ts";
 import type { Loadable, ListPage } from "./layout.ts";
-import type { Action, View, Widget } from "./widgets.ts";
+import type { PlayerView } from "./playerLayout.ts";
+import type { Action, PlayerCmd, View, Widget } from "./widgets.ts";
 
 export interface VrUiOptions {
   source: SceneSource;
   /** scenes per page: what the shelves hold */
   perPage: number;
-  /** Play / Resume / a marker: leave VR and play */
+  /** Play / Resume / a marker: leave VR and play (the hand-off) */
   onPlay(sceneId: string, startSec: number): void;
+  /**
+   * Play / Resume / a marker with the scene's details at hand: true when the
+   * in-VR player took it (it then calls showPlayer), false for the hand-off
+   */
+  playInVr?(scene: SceneDetail, startSec: number): boolean;
+  /** a player control on the console; value: where a bar was hit (0..1) */
+  onPlayer?(cmd: PlayerCmd, value?: number): void;
+  /** ◀ Library / Back while playing: stop the player */
+  onStopPlayer?(): void;
   onExit(): void;
   onRecenter(): void;
   /** rows for the XR info view, read when it is shown */
@@ -125,15 +135,39 @@ export class VrUi {
     }
   }
 
-  /** the scene id currently open in the detail view, if any */
+  /** the scene id currently open in the detail view (or playing), if any */
   openSceneId(): string | null {
-    return this.state.view === "detail" ? this.openId : null;
+    return this.state.view === "detail" || this.state.view === "player" ? this.openId : null;
+  }
+
+  /** the in-VR player started: the console shows its controls */
+  showPlayer(p: PlayerView): void {
+    this.openId = p.sceneId;
+    this.set({ view: "player", previous: "detail", player: p });
+  }
+
+  /** the player's state changed; redraws only when something shown did */
+  updatePlayer(patch: Partial<PlayerView>): void {
+    const cur = this.state.player;
+    if (!cur || this.state.view !== "player") return;
+    const keys = Object.keys(patch) as (keyof PlayerView)[];
+    if (keys.every((k) => cur[k] === patch[k])) return;
+    this.set({ player: { ...cur, ...patch } });
+  }
+
+  /** leave the player for the scene's details, refreshed (resume time, play count) */
+  stopPlayer(): void {
+    if (this.state.view !== "player") return;
+    this.o.onStopPlayer?.();
+    this.set({ view: "detail", previous: "home", player: undefined });
+    if (this.openId) void this.loadDetail(this.openId, true);
   }
   private openId: string | null = null;
 
-  private async loadDetail(id: string): Promise<void> {
+  private async loadDetail(id: string, keep = false): Promise<void> {
     const token = ++this.detailToken;
-    this.set({ detail: { status: "loading" } });
+    const prev = "value" in this.state.detail ? this.state.detail.value : undefined;
+    this.set({ detail: keep && prev?.id === id ? { status: "loading", value: prev } : { status: "loading" } });
     try {
       const scene = await this.o.source.findScene(id);
       if (token !== this.detailToken) return;
@@ -156,8 +190,8 @@ export class VrUi {
     }
   }
 
-  /** a pointer selected a widget's action */
-  act(a: Action): void {
+  /** a pointer selected a widget's action; value: where along a slider (0..1) */
+  act(a: Action, value?: number): void {
     switch (a.type) {
       case "view":
         if (a.view === "search") this.set({ draftQ: this.state.query.q });
@@ -172,8 +206,18 @@ export class VrUi {
         this.go("detail");
         void this.loadDetail(a.sceneId);
         return;
-      case "play":
-        this.o.onPlay(a.sceneId, Math.max(0, a.startSec));
+      case "play": {
+        const start = Math.max(0, a.startSec);
+        const d = "value" in this.state.detail ? this.state.detail.value : undefined;
+        if (d && d.id === a.sceneId && this.o.playInVr?.(d, start)) return;
+        this.o.onPlay(a.sceneId, start);
+        return;
+      }
+      case "player":
+        if (this.state.view === "player") this.o.onPlayer?.(a.cmd, value);
+        return;
+      case "stopPlayer":
+        this.stopPlayer();
         return;
       case "page":
         this.page(a.delta);
@@ -252,6 +296,7 @@ export class VrUi {
   back(): void {
     const v = this.state.view;
     if (v === "home") return;
+    if (v === "player") return this.stopPlayer();
     if (v === "detail") this.set({ view: "home", previous: "home" });
     else this.set({ view: this.state.previous === v ? "home" : this.state.previous, previous: "home" });
   }

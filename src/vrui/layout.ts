@@ -11,6 +11,7 @@ import {
   type Shelf,
 } from "../stash/scenes.ts";
 import { CANVAS_H, CANVAS_W, type Action, type Rect, type View, type Widget } from "./widgets.ts";
+import { playerLayout, type PlayerView } from "./playerLayout.ts";
 
 export type Loadable<T> =
   | { status: "idle" }
@@ -36,6 +37,8 @@ export interface UiState {
   detail: Loadable<SceneDetail>;
   tags: Loadable<NamedCount[]>;
   performers: Loadable<NamedCount[]>;
+  /** the in-VR player, while view = "player" */
+  player?: PlayerView;
 }
 
 export interface LayoutOptions {
@@ -320,6 +323,7 @@ function info(o: LayoutOptions): Widget[] {
 }
 
 export function layout(s: UiState, o: LayoutOptions): Widget[] {
+  if (s.view === "player" && s.player) return playerLayout(s.player);
   const content =
     s.view === "detail" ? detail(s) : s.view === "filters" ? filters(s) : s.view === "search" ? search(s) : s.view === "info" ? info(o) : home(s, o);
   return [...sidebar(s), ...content];

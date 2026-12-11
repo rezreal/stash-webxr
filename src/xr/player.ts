@@ -1,0 +1,359 @@
+// The in-VR scene player: one <video> on stash's stream (same origin, its
+// session cookie) on a THREE.VideoTexture, shown as the projection asks: a
+// flat screen ahead (mono, or one half per eye for side-by-side 3D) or a
+// sphere around the eyes (180° / 360°). Stereo uses three.js's XR eye
+// layers: the left eye's mesh is on layer 1, the right eye's on layer 2.
+//
+// Created inside the XR select that pressed Play, so play() has the click's
+// user activation; if the browser still refuses sound it plays muted and the
+// console offers Unmute (another click). If the direct stream will not play
+// (a codec the browser lacks), stash's transcoded MP4 stream is tried once;
+// seeking in a transcode may not work.
+//
+// Progress goes to stash through play/progress.ts. Rig-local: the group
+// hangs under the rig's `eyes`; screenLocal() is in that frame.
+import * as THREE from "three";
+import {
+  SPHERE_R,
+  eyeFrame,
+  eyeUv,
+  flatSize,
+  guessProjection,
+  loadOverride,
+  nextProjection,
+  saveOverride,
+  screenSpec,
+  shapeOf,
+  stereoOf,
+  FLAT,
+  type Projection,
+  type StorageLike,
+} from "../play/projection.ts";
+import { ProgressTracker, type PlayerPrefs, type PlaybackSample } from "../play/progress.ts";
+import type { SceneDetail, SceneSource } from "../stash/scenes.ts";
+import type { PlayerView } from "../vrui/playerLayout.ts";
+import type { PlayerCmd } from "../vrui/widgets.ts";
+
+const VOLUME_KEY = "stash-webxr:volume";
+
+export interface ScenePlayerOptions {
+  scene: SceneDetail;
+  startSec: number;
+  source: SceneSource;
+  prefs: PlayerPrefs;
+  storage?: StorageLike;
+  /** something the console shows may have changed */
+  onChange(): void;
+  log?(...a: unknown[]): void;
+}
+
+function readVolume(storage: StorageLike | undefined): number {
+  try {
+    const v = Number(storage?.getItem(VOLUME_KEY));
+    return storage?.getItem(VOLUME_KEY) != null && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 1;
+  } catch {
+    return 1;
+  }
+}
+
+function remapUv(g: THREE.BufferGeometry, uv: { u0: number; du: number; v0: number; dv: number }): THREE.BufferGeometry {
+  const a = g.attributes.uv as THREE.BufferAttribute;
+  for (let i = 0; i < a.count; i++) a.setXY(i, uv.u0 + a.getX(i) * uv.du, uv.v0 + a.getY(i) * uv.dv);
+  a.needsUpdate = true;
+  return g;
+}
+
+export class ScenePlayer {
+  /** rig-local, under `eyes` */
+  readonly group = new THREE.Group();
+  /** an invisible stand-in for raycasts on the flat screen (stereo meshes sit on eye layers), null on spheres */
+  hitProxy: THREE.Mesh | null = null;
+  readonly scene: SceneDetail;
+  readonly video: HTMLVideoElement;
+  private readonly o: ScenePlayerOptions;
+  private readonly texture: THREE.VideoTexture;
+  private readonly material: THREE.MeshBasicMaterial;
+  private readonly guess: Projection;
+  private projection: Projection;
+  private readonly tracker: ProgressTracker;
+  private readonly log: (...a: unknown[]) => void;
+  private triedFallback = false;
+  private soundBlocked = false;
+  private error: string | null = null;
+  private stopped = false;
+  private lastVideoTime = -1;
+  private volume: number;
+  private builtFor = "";
+  private auto: boolean;
+
+  constructor(o: ScenePlayerOptions) {
+    this.o = o;
+    this.scene = o.scene;
+    this.log = o.log ?? (() => undefined);
+    const s = o.scene;
+    this.guess = guessProjection({ width: s.width, height: s.height, names: [...s.fileNames, s.title], tags: s.tags.map((t) => t.name) });
+    const override = loadOverride(o.storage, s.id);
+    this.projection = override ?? this.guess;
+    this.auto = override === null;
+    this.tracker = new ProgressTracker(s.id, o.source, o.prefs, this.log);
+    this.volume = readVolume(o.storage);
+
+    const v = document.createElement("video");
+    v.crossOrigin = "use-credentials";
+    v.playsInline = true;
+    v.preload = "auto";
+    v.volume = this.volume;
+    this.video = v;
+    this.texture = new THREE.VideoTexture(v);
+    this.texture.colorSpace = THREE.SRGBColorSpace;
+    this.material = new THREE.MeshBasicMaterial({ map: this.texture, toneMapped: false });
+
+    const changed = () => o.onChange();
+    for (const ev of ["playing", "pause", "waiting", "seeked", "durationchange", "volumechange", "canplay"]) v.addEventListener(ev, changed);
+    v.addEventListener("loadedmetadata", () => {
+      if (o.startSec >= 1 && Math.abs(v.currentTime - o.startSec) > 1) v.currentTime = o.startSec;
+      this.build();
+      changed();
+    });
+    // after stop() the element is emptied (currentTime 0): nothing more to save
+    v.addEventListener("pause", () => {
+      if (!this.stopped) void this.tracker.flush(this.sample());
+    });
+    v.addEventListener("ended", () => {
+      if (!this.stopped) void this.tracker.flush(this.sample());
+      changed();
+    });
+    v.addEventListener("error", () => this.onError());
+
+    this.build();
+    if (!s.stream) {
+      this.error = "This scene has no stream.";
+      return;
+    }
+    v.src = o.startSec >= 1 ? `${s.stream}#t=${Math.floor(o.startSec)}` : s.stream;
+    this.play();
+  }
+
+  private sample(): PlaybackSample {
+    const v = this.video;
+    return { nowMs: performance.now(), timeSec: v.currentTime || 0, durationSec: this.duration(), playing: !v.paused && !v.ended && v.readyState >= 3 };
+  }
+
+  private duration(): number {
+    const d = this.video.duration;
+    return Number.isFinite(d) && d > 0 ? d : (this.scene.durationSec ?? 0);
+  }
+
+  /** play(), falling back to muted when sound needs a click the browser did not count */
+  private play(): void {
+    const v = this.video;
+    v.play().catch((err: unknown) => {
+      if (this.stopped || (err as { name?: string })?.name !== "NotAllowedError" || v.muted) {
+        if ((err as { name?: string })?.name !== "AbortError") this.log("[webxr] play() failed", err);
+        return;
+      }
+      v.muted = true;
+      this.soundBlocked = true;
+      this.o.onChange();
+      v.play().catch((e) => this.log("[webxr] muted play() failed", e));
+    });
+  }
+
+  private onError(): void {
+    if (this.stopped) return;
+    const code = this.video.error?.code;
+    this.log("[webxr] video error", code, this.video.error?.message);
+    if (this.triedFallback) {
+      this.error = "The scene could not be played in VR. Try Hand off to stash's player in the plugin settings.";
+      this.o.onChange();
+      return;
+    }
+    this.triedFallback = true;
+    const at = this.video.currentTime || this.o.startSec;
+    this.o.source
+      .sceneStreams(this.scene.id)
+      .then((streams) => {
+        if (this.stopped) return;
+        const direct = this.scene.stream ?? "";
+        const pick = streams.find((x) => x.url !== direct && /mp4/i.test(x.mime + x.label)) ?? streams.find((x) => x.url !== direct && /webm/i.test(x.mime + x.label));
+        if (!pick) throw new Error("no transcoded stream");
+        this.video.src = at >= 1 ? `${pick.url}#t=${Math.floor(at)}` : pick.url;
+        this.play();
+      })
+      .catch((err) => {
+        this.log("[webxr] no fallback stream", err);
+        this.error = "The scene could not be played in VR (format not supported by this browser).";
+        this.o.onChange();
+      });
+  }
+
+  /** (re)builds the meshes for the projection and the frame's aspect */
+  private build(): void {
+    const v = this.video;
+    const w = v.videoWidth || this.scene.width || 1920;
+    const h = v.videoHeight || this.scene.height || 1080;
+    const key = `${this.projection}:${w}x${h}`;
+    if (key === this.builtFor) return;
+    this.builtFor = key;
+    this.clearMeshes();
+
+    const p = this.projection;
+    const stereo = stereoOf(p) !== "mono";
+    const shape = shapeOf(p);
+    const base = (): THREE.BufferGeometry => {
+      if (shape === "flat") {
+        const eye = eyeFrame(p, w, h);
+        const { widthM, heightM } = flatSize(eye.width / eye.height);
+        const g = new THREE.PlaneGeometry(widthM, heightM);
+        g.translate(0, FLAT.lift, -FLAT.dist);
+        return g;
+      }
+      // seen from inside (x mirrored); u runs left to right across the front, u = 0.5 straight ahead (-Z)
+      const g = shape === "180" ? new THREE.SphereGeometry(SPHERE_R, 64, 48, Math.PI, Math.PI) : new THREE.SphereGeometry(SPHERE_R, 96, 48, Math.PI / 2, Math.PI * 2);
+      g.scale(-1, 1, 1);
+      return g;
+    };
+    const eyes: ("mono" | "left" | "right")[] = stereo ? ["left", "right"] : ["mono"];
+    for (const eye of eyes) {
+      const mesh = new THREE.Mesh(remapUv(base(), eyeUv(p, eye)), this.material);
+      if (eye !== "mono") mesh.layers.set(eye === "left" ? 1 : 2);
+      mesh.renderOrder = -1;
+      this.group.add(mesh);
+    }
+    if (shape === "flat") {
+      const proxy = new THREE.Mesh(base(), new THREE.MeshBasicMaterial({ visible: false }));
+      this.hitProxy = proxy;
+      this.group.add(proxy);
+    }
+  }
+
+  private clearMeshes(): void {
+    for (const c of [...this.group.children]) {
+      this.group.remove(c);
+      const m = c as THREE.Mesh;
+      m.geometry?.dispose();
+      if (m.material !== this.material) (m.material as THREE.Material | undefined)?.dispose();
+    }
+    this.hitProxy = null;
+  }
+
+  /** whether the player fills the view (sphere): the room is hidden then */
+  immersive(): boolean {
+    return shapeOf(this.projection) !== "flat";
+  }
+
+  /** what screen() reports, rig-local to `eyes` */
+  screenLocal(): ReturnType<typeof screenSpec> {
+    return screenSpec(this.projection, this.video.videoWidth || this.scene.width || 0, this.video.videoHeight || this.scene.height || 0);
+  }
+
+  view(): PlayerView {
+    const v = this.video;
+    return {
+      sceneId: this.scene.id,
+      title: this.scene.title,
+      markers: this.scene.markers,
+      durationSec: Math.floor(this.duration()),
+      timeSec: Math.floor(v.currentTime || 0),
+      playing: !v.paused && !v.ended,
+      buffering: !v.paused && !v.ended && v.readyState < 3 && !this.error,
+      error: this.error,
+      volume: this.volume,
+      muted: v.muted && !this.soundBlocked,
+      soundBlocked: this.soundBlocked,
+      projection: this.projection,
+      auto: this.auto,
+    };
+  }
+
+  private seek(sec: number): void {
+    const d = this.duration();
+    const t = Math.max(0, d > 0 ? Math.min(d - 0.5, sec) : sec);
+    this.video.currentTime = t;
+    this.o.onChange();
+  }
+
+  /** a console control (hideConsole is the app's) */
+  command(c: PlayerCmd, value?: number): void {
+    const v = this.video;
+    switch (c.cmd) {
+      case "toggle":
+        if (v.paused || v.ended) {
+          if (v.ended) v.currentTime = 0;
+          this.play();
+        } else v.pause();
+        return;
+      case "skip":
+        this.seek((v.currentTime || 0) + c.delta);
+        return;
+      case "seek":
+        this.seek(c.sec);
+        if (v.paused) this.play();
+        return;
+      case "seekBar":
+        if (value !== undefined) this.seek(value * this.duration());
+        return;
+      case "volumeBar":
+        if (value === undefined) return;
+        this.volume = Math.round(value * 20) / 20;
+        v.volume = this.volume;
+        if (this.volume > 0 && v.muted) {
+          v.muted = false;
+          this.soundBlocked = false;
+        }
+        try {
+          this.o.storage?.setItem(VOLUME_KEY, String(this.volume));
+        } catch {
+          // not kept
+        }
+        this.o.onChange();
+        return;
+      case "mute":
+        if (this.soundBlocked || v.muted) {
+          v.muted = false;
+          this.soundBlocked = false;
+          // this click is a fresh user activation: sound is allowed now
+          if (v.paused) this.play();
+        } else v.muted = true;
+        this.o.onChange();
+        return;
+      case "projection": {
+        this.projection = nextProjection(this.projection);
+        saveOverride(this.o.storage, this.scene.id, this.projection, this.guess);
+        this.auto = this.projection === this.guess;
+        this.build();
+        this.o.onChange();
+        return;
+      }
+      case "hideConsole":
+        return;
+    }
+  }
+
+  /** every XR frame: progress, and a fresh texture when the video moved on */
+  frame(): void {
+    if (this.stopped) return;
+    const v = this.video;
+    // requestVideoFrameCallback may not fire while the page is behind an immersive session
+    if (v.readyState >= 2 && v.currentTime !== this.lastVideoTime) {
+      this.lastVideoTime = v.currentTime;
+      this.texture.needsUpdate = true;
+    }
+    this.tracker.update(this.sample());
+  }
+
+  /** saves progress, stops the video and frees the GPU side; resolves once saved */
+  async stop(): Promise<void> {
+    if (this.stopped) return;
+    const saved = this.tracker.flush(this.sample());
+    this.stopped = true;
+    const v = this.video;
+    v.pause();
+    v.removeAttribute("src");
+    v.load();
+    this.clearMeshes();
+    this.texture.dispose();
+    this.material.dispose();
+    await saved;
+  }
+}

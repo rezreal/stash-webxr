@@ -16,9 +16,13 @@ for the Pico browser; any browser with WebXR `immersive-vr` should work.
 - a **scene detail** view on the console with cover, details, **Play**,
   **Resume** and the scene's **markers** (each starts playback there),
 - pointing with the **controller ray** or a **hand pinch**,
-- **Play** leaves VR and starts the scene in **stash's own player,
-  fullscreen**, where the headset browser's native video player takes over
-  and you pick side-by-side / 180° / 360° yourself,
+- **Play** plays the scene **inside VR**: on a big screen in the room, in
+  3D side by side, or around you for **180° / 360°** (guessed from the file
+  name, tags and frame, switchable per scene). The console becomes the
+  remote: play / pause, seek bar with the markers, ±10 s, volume, Back to
+  the library. Resume time and play count are saved like stash's own
+  player does. Or, as a setting, Play **hands off to stash's own player,
+  fullscreen**, where the headset browser's native video player takes over,
 - a small contract, `window.stashXR`, for other plugins (Skilltree's head
   gaze) to follow the session.
 
@@ -70,16 +74,37 @@ bundle) or `./build.sh` for the package source in `dist/`. Every push to
 | room turned wrong | **Re-centre** on the console turns the room to where you are looking |
 | leave | **Exit VR** in the sidebar, the headset's own system button, or on the page: the **Exit VR** bar or Escape |
 
-**Play** (or **Resume**, or a marker) ends the VR session, opens the scene
-page and makes the video fullscreen. Use the browser's video player to switch
-to SBS / 180°. When you leave fullscreen, a **Back to VR** button on the page
-takes you back to the room where you left it (same list, search, filters, page).
+**Play** (or **Resume**, or a marker) starts the scene in VR. The shelves
+go away and the hall dims; a flat scene plays on a 3.2 m screen ahead of
+you, above the console, and a 180° / 360° scene surrounds you (the hall is
+hidden then). The console shows the controls:
+
+| | |
+|---|---|
+| **◀ Library** | stop and go back to the scene's details (resume time saved) |
+| **▶ Play / ❚❚ Pause**, **−10 s / +10 s** | |
+| seek bar | click where to go; the ticks are the scene's markers |
+| markers | the buttons under the controls jump there |
+| **Mute** / volume bar | the volume is kept for next time |
+| **View** | cycles Flat 2D, Flat 3D (SBS), 180° 3D (SBS), 180° 2D, 360° 2D, 360° 3D (top/bottom); "auto" marks the guess, any other choice is kept for that scene |
+| **Hide console** | or grip (squeeze); any click or grip brings it back |
+
+If the browser refuses sound without a click, the scene starts muted and
+the console says to press **Unmute**.
+
+With **Play** set to `handoff` (see Settings), Play ends the VR session,
+opens the scene page and makes the video fullscreen instead. Use the
+browser's video player to switch to SBS / 180°. When you leave fullscreen, a
+**Back to VR** button on the page takes you back to the room where you left
+it (same list, search, filters, page). Audio-only scenes showing Spiral
+Visualizer always go this way.
 
 ## Settings
 
 | Setting | Default | |
 |---|---|---|
-| Fullscreen on play | `video` | `video`: the bare `<video>` element (what headset browsers hand to their native VR player). `player`: stash's whole video.js player (controls and other plugins' overlays stay, but the browser may not offer its VR modes). `none`: open the scene page and play, no fullscreen. |
+| Play | `vr` | `vr`: **Play in VR**, inside the running session (the session, and `window.stashXR`, stay alive). `handoff`: **Hand off to stash's player**, leaving VR (the two settings below). Audio-only scenes showing Spiral Visualizer always hand off. |
+| Fullscreen on play | `video` | With the hand-off: `video`: the bare `<video>` element (what headset browsers hand to their native VR player). `player`: stash's whole video.js player (controls and other plugins' overlays stay, but the browser may not offer its VR modes). `none`: open the scene page and play, no fullscreen. |
 | Spiral visuals on play | `sbs180` | For audio-only scenes showing [Spiral Visualizer](https://github.com/rezreal/stash-spiral-visualizer) 0.4+: Play asks it for its visuals as a fullscreen video: `sbs180` fills your view, `sbs` is a smaller flat floating screen. `off`: always use Fullscreen on play. |
 
 ## Design
@@ -132,15 +157,36 @@ Decisions, and why:
 - **Filters** show the 24 performers and tags with the most scenes as
   toggles, plus minimum rating; everything chosen must match. Your full tag
   tree is better handled by searching.
-- **Play hands off to stash's own player** rather than a bare `<video>` on
-  the stream URL: Toy Sync, Skilltree and the spiral visualizer hook that
-  player (video.js on the scene page), so they keep working, and stash keeps
-  its resume time and play count. The plugin navigates to
+- **Play in VR by default.** A `<video>` of stash's stream
+  (`paths.stream`, same origin, stash's session cookie) on a
+  `THREE.VideoTexture`, so the XR session keeps running while the scene
+  plays: Skilltree's head gaze follows the video screen through
+  `window.stashXR`. Flat scenes get a screen 3.4 m ahead (3.2 m wide at
+  most), lifted so the console does not cover its lower edge; 180° / 360°
+  scenes an inside-out sphere of 12 m radius around your eyes. Stereo uses
+  three.js's per-eye layers (left eye layer 1, right eye layer 2), each eye
+  sampling its half of the frame (SBS: left | right, top/bottom: left on
+  top). The guess: a file name or tag saying 180 / 360 / fisheye / LR / TB /
+  mono decides; otherwise a 2:1 frame is 180° SBS, 3:1 and wider flat SBS,
+  and a VR tag on a square frame 360° top/bottom. If the direct stream will
+  not play (a codec the headset lacks), stash's MP4 transcode is tried once;
+  seeking in a transcode may not work. No XR media layers (`layers` is not
+  requested): a plain texture is simpler and works with the console's
+  pointer rays.
+- **Saving progress like stash's player.** Every 10 s of playing, and on
+  pause and stop, `sceneSaveActivity` gets the resume time and the time
+  played since the last save; once the played share reaches stash's
+  *minimum play percent*, one `sceneAddPlay`. Reaching the end saves resume
+  0. stash's *track activity* switched off means nothing is saved. Both
+  settings are read from stash's UI config.
+- **The hand-off to stash's own player** stays as a setting, and for
+  audio-only scenes while Spiral Visualizer is installed: Toy Sync,
+  Skilltree's page hooks and the spiral visualizer hook that player
+  (video.js on the scene page), so they work there. The plugin navigates to
   `/scenes/<id>?autoplay=true&t=<sec>` while still inside the XR select
   event, ends the session, waits for that scene's `<video>`, then requests
   fullscreen and plays (seeking through video.js if `t` was ignored). The
-  native VR player (SBS / 180°) is the browser's, not ours: in-VR video
-  rendering is out of scope for v1.
+  native VR player (SBS / 180°) is the browser's then.
 - **Fullscreen fallback.** `requestFullscreen()` needs user activation.
   Whether an XR `select` grants it, and whether it survives the session
   ending, differs between browsers. If it is refused, a large **Play
@@ -203,14 +249,15 @@ window.stashXR = {
   onSession(cb: (s: XRSession | null) => void): () => void,
   // every XR animation frame, before rendering, same refSpace as screen(); returns unsubscribe
   onFrame(cb: (frame: XRFrame, refSpace: XRReferenceSpace) => void): () => void,
-  // the console panel, a fresh object per call; null outside a session
+  // the console panel, or the video screen while a scene plays (below);
+  // a fresh object per call; null outside a session
   screen(): {
     origin: Vec3,   // CENTRE of the panel, metres, in refSpace
     right: Vec3,    // unit, along its width, left -> right
-    up: Vec3,       // unit, along its height, bottom -> top (tilted back, not vertical)
-    widthM: number, // 1.2
-    heightM: number,// 0.675
-    viewport: { width: 2048, height: 1152 }, // what the panel shows, px; (0,0) = top-left
+    up: Vec3,       // unit, along its height, bottom -> top (console: tilted back, not vertical)
+    widthM: number, // console 1.2
+    heightM: number,// console 0.675
+    viewport: { width: number, height: number }, // what the panel shows, px; (0,0) = top-left; console 2048 x 1152
   } | null,
   // eyeGaze?(frame, refSpace): XRPose | null  - optional seam, not provided (no WebXR eye-gaze API)
 };
@@ -223,11 +270,33 @@ window.stashXR = {
 - It moves: placed on the first viewer pose and on **Re-centre**. Read
   `screen()` per frame.
 - **The panel shows this plugin's own UI, not the stash page.** `viewport` is
-  the console canvas, so a gaze point maps to console pixels, not DOM rects.
+  the console canvas (or the video while playing), so a gaze point maps to
+  console or video pixels, not DOM rects.
   The cover shelves around the room are not part of `screen()`. The page
   itself is not visible during the session.
-- The session ends when the user plays a scene; listeners get
-  `onSession(null)`, then the browser's fullscreen video player takes over.
+- **While the in-VR player plays a scene** (Play = `vr`, the default) the
+  session stays up, `onFrame` keeps firing every frame, and `screen()`
+  describes the **video screen** instead of the console:
+  - flat (2D or SBS 3D): the screen itself, upright and facing you: centre
+    3.4 m ahead of the eyes along the room's forward direction and 0.4 m
+    above eye height, `right` horizontal, `up` = (0, 1, 0), `widthM` 3.2
+    (less for frames narrower than 1.6:1), `heightM` = width / aspect
+    (at most 2.0), `viewport` = **one eye's picture in video px**
+    (1920 × 1080 for a 1080p file, 1920 × 1080 for a 3840 × 1080 SBS file).
+    Gaze maps 1:1 onto video pixels.
+    In AR (passthrough) everything is scaled by 0.6 about the eyes, like the
+    shelves: 2.04 m ahead, 0.24 m up, 1.92 m wide; same apparent size.
+  - 180° / 360° (a sphere around the eyes): a stand-in plane tangent to the
+    sphere straight ahead (12 m away, at eye height, upright), 24 × 24 m,
+    which spans ±45° (7.2 m away, 14.4 m square in AR); `viewport` = the part of one eye's picture inside
+    those 90° × 90° (a 5760 × 2880 180° SBS file: 1440 × 1440). Exact along
+    the centre lines, increasingly off towards the plane's edges (tan vs
+    equirect angle).
+  - Back to the library (or the session ending) switches back to the
+    console. Hiding the console does not change `screen()`.
+- With Play = `handoff`, and for Spiral Visualizer scenes, the session ends
+  when the user plays a scene; listeners get `onSession(null)`, then the
+  browser's fullscreen video player takes over.
 - Listener exceptions are caught and logged, never break the frame loop.
 
 ## Unverified on hardware
@@ -239,6 +308,12 @@ rendering the room and console with an ordinary camera). Not yet confirmed on th
   of them the Pico grants (the readout will tell),
 - controller rays, hand-tracking pinch as `select`, squeeze, thumbstick axes
   at `axes[2]/[3]` (xr-standard mapping), haptic pulses on hover,
+- the in-VR player: stash's direct stream on a video texture in the Pico
+  browser (codecs, 8K frames, frame rate), sound started from an XR select,
+  the per-eye layers for SBS / top-bottom, and the projection guesses
+  against real VR files,
+- `sceneSaveActivity` / `sceneAddPlay` and the `ui` config's
+  `trackActivity` / `minimumPlayPercent` against stash v0.31,
 - whether an XR `select` grants the user activation `requestFullscreen()`
   needs after the session ends, or the **Play fullscreen** fallback is always
   needed,

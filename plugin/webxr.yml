@@ -5,12 +5,13 @@ description: >-
   scenes as cover cards that play their preview when you point at them, and
   a console to switch between the library, Continue watching and Recently
   played, search, sort, filter by tag / performer / rating and open scene
-  details with markers, pointed at with the controller ray or a hand pinch. Play leaves VR
-  and starts the scene in stash's own player, fullscreen, where the browser's
-  native VR video player (SBS / 180 degrees) takes over. "VR" in the navbar.
+  details with markers, pointed at with the controller ray or a hand pinch.
+  Play plays the scene inside VR, on a screen or around you (SBS / 180 / 360
+  degrees), with controls on the console; or, as a setting, leaves VR for
+  stash's own player, fullscreen. "VR" in the navbar.
   Also in AR (passthrough) where the headset browser supports it.
   Other plugins can follow the session through window.stashXR.
-version: 0.4.0
+version: 0.5.0
 url: https://github.com/rezreal/stash-webxr
 
 ui:
@@ -24,10 +25,22 @@ ui:
     /: assets
 
 settings:
+  player:
+    displayName: Play
+    description: >-
+      Where Play plays a scene. vr (default): Play in VR - inside the running
+      session, on a screen or around you (flat, SBS 3D, 180 or 360 degrees,
+      guessed per scene and switchable on the console); the session, and
+      window.stashXR for other plugins, stays alive. handoff: Hand off to
+      stash's player - leave VR and play in stash's own player, fullscreen
+      (see the next setting). Audio-only scenes showing Spiral Visualizer are
+      always handed off.
+    type: STRING
   fullscreen:
     displayName: Fullscreen on play
     description: >-
-      What Play makes fullscreen after leaving VR. video (default): the bare
+      With Play = handoff (and for Spiral Visualizer scenes): what Play makes
+      fullscreen after leaving VR. video (default): the bare
       <video> element, which is what headset browsers hand to their native
       VR video player. player: stash's whole player (video.js controls and
       other plugins' overlays stay visible, but the browser may not offer its

@@ -5,7 +5,7 @@ import { stashSceneSource, toDetail } from "../../src/stash/scenes.ts";
 
 describe("a scene's VR view, kept in its custom fields", () => {
   it("reads the webxr_view field, as JSON text or an object; ignores what it does not know", () => {
-    assert.deepEqual(readSceneView({ [VIEW_FIELD]: '{"projection":"180-sbs"}', toysync_map: "x" }), { projection: "180-sbs" });
+    assert.deepEqual(readSceneView({ [VIEW_FIELD]: '{"projection":"180-sbs"}', other_plugin: "x" }), { projection: "180-sbs" });
     assert.deepEqual(readSceneView({ [VIEW_FIELD]: { projection: "360-tb" } }), { projection: "360-tb" });
     assert.equal(readSceneView({ [VIEW_FIELD]: '{"projection":"sideways"}' }), null);
     assert.equal(readSceneView({ [VIEW_FIELD]: "{nope" }), null);

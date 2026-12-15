@@ -32,6 +32,8 @@ import { describeInputSource, factsRows, sessionFacts, type CapabilityRow, type 
 import { HandTestLog, type HandEventType } from "../vrui/handTest.ts";
 import { CONSOLE_DIST, CONSOLE_DROP, CONSOLE_TILT, PANEL_H, PANEL_W, defaultRig, rigFromPose, type Rig } from "./placement.ts";
 import { createWorld } from "./world.ts";
+import { domProbe, paletteFor } from "../theme/read.ts";
+import { publicPalette } from "../theme/public.ts";
 import { Shelves, type CardHit } from "./shelves.ts";
 import { capacity } from "../room/shelfLayout.ts";
 import type { HudEntry, StashXRScreen } from "../contract.ts";
@@ -52,9 +54,6 @@ import { playRoute, spiralInstalled } from "../play/route.ts";
 
 /** shelves at 3 m * this in AR */
 const AR_SHELF_SCALE = 0.6;
-const ROOM_BG = "#e8edf0";
-/** focus mode in VR: nothing but the video */
-const VOID_BG = "#050507";
 
 /** where the library was left, so re-entering VR after a scene comes back to it */
 let lastQuery: SceneQuery | undefined;
@@ -96,6 +95,8 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
   const blend = session.environmentBlendMode;
   const passthrough = o.mode === "immersive-ar" || (blend !== undefined && blend !== "opaque");
   const refType = await pickReferenceSpace(session);
+  // the colors: stash's theme as the page shows it now, or the clinical look
+  const palette = paletteFor(o.settings.colors, o.settings.colors === "theme" ? domProbe(document) : null);
 
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: passthrough, powerPreference: "high-performance" });
   if (passthrough) renderer.setClearColor(0x000000, 0);
@@ -112,8 +113,8 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
   const floorY = refType === "local-floor" ? 0 : -1.5;
 
   const scene = new THREE.Scene();
-  const roomBg = new THREE.Color(ROOM_BG);
-  const voidBg = new THREE.Color(VOID_BG);
+  const roomBg = new THREE.Color(palette.room.background);
+  const voidBg = new THREE.Color(palette.room.void);
   scene.background = passthrough ? null : o.focusOnly ? voidBg : roomBg;
   const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 200);
   scene.add(camera);
@@ -123,9 +124,9 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
   const eyes = new THREE.Group();
   rigGroup.add(eyes);
   scene.add(rigGroup);
-  const world = createWorld({ passthrough });
+  const world = createWorld({ passthrough, palette });
   rigGroup.add(world.group);
-  const shelves = new Shelves(renderer.capabilities.getMaxAnisotropy());
+  const shelves = new Shelves(renderer.capabilities.getMaxAnisotropy(), palette);
   eyes.add(shelves.group);
   // in a real room 3 m shelves would stand in or behind the walls: scaled about
   // the eyes, they come to 1.8 m and look exactly as large as in VR
@@ -146,7 +147,7 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
   panel.rotation.set(-CONSOLE_TILT, 0, 0);
   eyes.add(panel);
   // a thin stand under the console, so it reads as an object in the room
-  const standMat = new THREE.MeshLambertMaterial({ color: "#f3f6f8" });
+  const standMat = new THREE.MeshLambertMaterial({ color: palette.room.board });
   const standGeo = new THREE.BoxGeometry(0.06, 1, 0.06);
   const stand = new THREE.Mesh(standGeo, standMat);
   eyes.add(stand);
@@ -398,6 +399,7 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
     shelves.group.visible = !p && !focus;
     for (const m of hallMeshes) m.obj.visible = m.visible && !focus && !(p && p.immersive());
     for (const l of lights) l.light.intensity = l.intensity * (p ? 0.25 : 1);
+    world.dim(p ? 0.25 : 1);
     if (p || focus) shelves.setHovered(null);
     if (!passthrough) scene.background = focus ? voidBg : roomBg;
     panel.visible = panel.visible && !focus;
@@ -583,9 +585,9 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
   const raycaster = new THREE.Raycaster();
   const tmpMat = new THREE.Matrix4();
   const rayGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, -1)]);
-  const rayMat = new THREE.LineBasicMaterial({ color: "#9fd3ff", transparent: true, opacity: 0.6 });
+  const rayMat = new THREE.LineBasicMaterial({ color: palette.room.ray, transparent: true, opacity: 0.6 });
   const cursorGeo = new THREE.RingGeometry(0.008, 0.016, 24);
-  const cursorMat = new THREE.MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0.9, depthTest: false });
+  const cursorMat = new THREE.MeshBasicMaterial({ color: palette.room.cursor, transparent: true, opacity: 0.9, depthTest: false });
 
   /** what the pointer's ray hits first: a console widget (or the console itself) or a cover card */
   type Hit = { widget: Widget | undefined; card: CardHit | null; point: THREE.Vector3; px?: { x: number; y: number }; hud?: HudEntry };
@@ -893,7 +895,7 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
 
     if (dirty) {
       dirty = false;
-      drawPanel(ctx, ui.widgets(), hovered, images);
+      drawPanel(ctx, ui.widgets(), hovered, images, palette.ui);
       texture.needsUpdate = true;
     }
     const sec = t / 1000;
@@ -957,6 +959,7 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
   }
 
   control.setScreen(screen);
+  control.setPalette(publicPalette(palette));
   control.setSession(session, refSpace);
   o.onFacts(facts);
   // a session for another plugin's video never shows the library

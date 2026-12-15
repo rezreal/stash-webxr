@@ -8,7 +8,6 @@ import { ATLAS, CELL_H, CELL_W, cellRect, coverCrop } from "../room/shelfLayout.
 
 const CONCURRENCY = 4;
 const UPLOAD_EVERY_MS = 250;
-const EMPTY = "#d9e0e5";
 
 type Source = ImageBitmap | HTMLImageElement;
 
@@ -44,14 +43,17 @@ export class CoverAtlas {
   private readonly abort = new AbortController();
   /** called when a cell's picture arrived (for the hero card) */
   onCell: ((cell: number) => void) | null = null;
+  /** an empty card's color */
+  private readonly empty: string;
 
-  constructor(maxAnisotropy: number) {
+  constructor(maxAnisotropy: number, empty = "#d9e0e5") {
+    this.empty = empty;
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = ATLAS;
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("webxr: no 2D canvas");
     this.ctx = ctx;
-    ctx.fillStyle = EMPTY;
+    ctx.fillStyle = empty;
     ctx.fillRect(0, 0, ATLAS, ATLAS);
     this.texture = new THREE.CanvasTexture(canvas);
     this.texture.colorSpace = THREE.SRGBColorSpace;
@@ -67,7 +69,7 @@ export class CoverAtlas {
     if (this.want.get(cell) === url) return;
     this.want.set(cell, url);
     const r = cellRect(cell);
-    this.ctx.fillStyle = EMPTY;
+    this.ctx.fillStyle = this.empty;
     this.ctx.fillRect(r.x, r.y, r.w, r.h);
     this.dirty = true;
     if (url) {

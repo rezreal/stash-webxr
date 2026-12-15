@@ -222,3 +222,22 @@ describe("stashXR contract", () => {
     assert.deepEqual(order, ["playback 7", "session on", "playback null", "session off"]);
   });
 });
+
+describe("palette", () => {
+  const pal = { source: "theme" as const, dark: true, surface: "#30404d", surfaceAlt: "#394b59", edge: "#3c7fa6", text: "#f5f8fa", muted: "#bfccd6", primary: "#137cbd", onPrimary: "#ffffff", accent: "#48aff0", error: "#ff7a7a" };
+  it("is null outside a session, the colors inside, and cleared when the session ends", () => {
+    const c = createStashXR(() => {});
+    assert.equal(c.api.palette?.(), null);
+    c.setPalette(pal);
+    assert.equal(c.api.palette?.(), null, "no session yet");
+    c.setSession(session, ref);
+    assert.deepEqual(c.api.palette?.(), pal);
+    const got = c.api.palette!()!;
+    got.surface = "#000000";
+    assert.equal(c.api.palette!()!.surface, "#30404d", "a copy per call");
+    c.setSession(null, null);
+    assert.equal(c.api.palette?.(), null);
+    c.setSession(session, ref);
+    assert.equal(c.api.palette?.(), null, "a new session sets its own");
+  });
+});

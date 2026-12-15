@@ -30,6 +30,10 @@
 // that follows playback (a toy, a subtitle track, a stats plugin); the
 // plugin does not know who listens.
 //
+// Palette (optional, feature detected): palette() gives the colors the
+// console is drawn with in this session (stash's theme or the clinical
+// look), so a HUD can paint itself to match.
+//
 // Pure (no DOM, no three.js): the immersive app drives it through the
 // StashXRControl half.
 
@@ -100,6 +104,30 @@ export interface StashXRPlayback {
 
 export type PlaybackListener = (p: StashXRPlayback | null) => void;
 
+/**
+ * The colors of the running session's console ("#rrggbb"): stash's theme as
+ * the page showed it when the session started, or the plugin's clinical
+ * look. Text colors already read on `surface` (and onPrimary on primary).
+ */
+export interface StashXRPalette {
+  source: "theme" | "clinical";
+  /** dark surfaces, light text */
+  dark: boolean;
+  /** the console's background */
+  surface: string;
+  /** a button on it */
+  surfaceAlt: string;
+  /** the console's rim */
+  edge: string;
+  text: string;
+  muted: string;
+  primary: string;
+  /** text on primary */
+  onPrimary: string;
+  accent: string;
+  error: string;
+}
+
 export type SessionListener = (session: XRSession | null) => void;
 export type FrameListener = (frame: XRFrame, refSpace: XRReferenceSpace) => void;
 
@@ -127,6 +155,8 @@ export interface StashXR {
   playback?(): StashXRPlayback | null;
   /** cb runs now with playback(), then on every change (scene, element, source; null when it ends); returns unsubscribe */
   onPlayback?(cb: PlaybackListener): () => void;
+  /** the session's colors (a fresh object per call); null outside a session */
+  palette?(): StashXRPalette | null;
 }
 
 /** a HUD as the app sees it */
@@ -161,6 +191,8 @@ export interface StashXRControl {
   onFocusChange(cb: () => void): () => void;
   /** what plays now (null = nothing); listeners hear only real changes. Cleared with the session. */
   setPlayback(p: StashXRPlayback | null): void;
+  /** the colors palette() reports; set before setSession, cleared with the session */
+  setPalette(p: StashXRPalette | null): void;
 }
 
 export const READY_EVENT = "stashxr:ready";
@@ -183,6 +215,7 @@ export function createStashXR(log: (...a: unknown[]) => void = console.error): S
   let focus: FocusVideoOptions | null = null;
   let huds: HudEntry[] = [];
   const focusListeners = new Set<() => void>();
+  let palette: StashXRPalette | null = null;
   let playback: StashXRPlayback | null = null;
   const playbackListeners = new Set<PlaybackListener>();
   const copyPlayback = (p: StashXRPlayback | null): StashXRPlayback | null => (p ? { sceneId: p.sceneId, video: p.video, source: p.source } : null);
@@ -294,6 +327,7 @@ export function createStashXR(log: (...a: unknown[]) => void = console.error): S
         },
       };
     },
+    palette: () => (session && palette ? { ...palette } : null),
     playback: () => copyPlayback(playback),
     onPlayback(cb) {
       const entry: PlaybackListener = (p) => cb(p);
@@ -312,7 +346,10 @@ export function createStashXR(log: (...a: unknown[]) => void = console.error): S
       if (changed) setPlayback(null);
       session = s;
       refSpace = s ? r : null;
-      if (!s) screenGetter = null;
+      if (!s) {
+        screenGetter = null;
+        palette = null;
+      }
       if (changed) for (const l of [...sessionListeners]) safeCall(l, [s], "session", log);
     },
     setScreen(get) {
@@ -332,6 +369,9 @@ export function createStashXR(log: (...a: unknown[]) => void = console.error): S
       return () => void focusListeners.delete(entry);
     },
     setPlayback,
+    setPalette(p) {
+      palette = p ? { ...p } : null;
+    },
   };
 }
 

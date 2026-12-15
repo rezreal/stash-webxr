@@ -65,3 +65,12 @@ settings:
       uploads per second. It also shows on its own, without this setting,
       while the picture is missing for 3 seconds.
     type: BOOLEAN
+  colors:
+    displayName: Colors in VR / AR
+    description: >-
+      theme (default): the console, the shelves and the hall take their
+      colors from stash's theme as the page shows it when you enter VR (a
+      dark theme gives a dim hall lit by its accent color); text colors are
+      lifted where the theme's would be hard to read in a headset.
+      clinical: the plugin's own pale white hall with a cyan accent.
+    type: STRING

@@ -4,7 +4,9 @@ A **UI-only** [stash](https://github.com/stashapp/stash) plugin (v0.31.0) to
 **browse stash inside an immersive WebXR session** on a headset browser. Made
 for the Pico browser; any browser with WebXR `immersive-vr` should work.
 
-- a **library room**, futuristic and a bit clinical: a round white hall
+- a **library room** in the colors of your stash theme (with stash's dark
+  default a dim hall lit by its blue accent; or, as a setting, the pale
+  clinical hall): a round room
   with a curved wall of shelves in front of you holding your scenes as cover
   cards, 72 per page. Point at a cover to see its title and play its
   **preview** (stash's generated preview clip; with sound when stash's
@@ -114,6 +116,7 @@ Visualizer always go this way.
 | Play | `vr` | `vr`: **Play in VR**, inside the running session (the session, and `window.stashXR`, stay alive). `handoff`: **Hand off to stash's player**, leaving VR (the two settings below). Audio-only scenes showing Spiral Visualizer always hand off. |
 | Fullscreen on play | `video` | With the hand-off: `video`: the bare `<video>` element (what headset browsers hand to their native VR player). `player`: stash's whole video.js player (controls and other plugins' overlays stay, but the browser may not offer its VR modes). `none`: open the scene page and play, no fullscreen. |
 | Video debug readout | off | On: a small readout 40° to the left (2 m away, eye height) whenever a video plays in VR / AR: the `<video>`'s readyState, network state and error, whether `currentTime` moves, frame size, texture uploads and decoded frames per second, an 8 × 8 pixel probe, where its `src` points, page / session visibility, the last frame-loop error, and the **picture watch**'s diagnosis and the fallback it took (below). It also shows on its own, with the setting off, while the picture has been missing for 3 s or a fallback is in use (and the same text goes to the console as `[webxr] video problem` / `[webxr] picture: …`). |
+| Colors in VR / AR | `theme` | `theme`: the console, the shelves and the hall take their colors from stash's theme as the page shows it when you enter VR, so a theme plugin counts too. Text colors are lifted where the theme's own would be hard to read in a headset. `clinical`: the pale white hall with a cyan accent of earlier versions. |
 | Spiral visuals on play | `sbs180` | For audio-only scenes showing [Spiral Visualizer](https://github.com/rezreal/stash-spiral-visualizer) 0.4+: Play asks it for its visuals as a fullscreen video: `sbs180` fills your view, `sbs` is a smaller flat floating screen. `off`: always use Fullscreen on play. |
 
 ## Design
@@ -135,9 +138,28 @@ Decisions, and why:
   preview clip on it, like stash's scene wall. One video for the whole
   room; sound follows stash's *sound on preview* setting (muted if the
   browser refuses sound without a click). Scenes without generated previews
-  keep their still cover. The look is futuristic and clinical:
-  matte white surfaces, thin cyan light lines, a ring light, even light and
-  no shadows. That is also cheap on a standalone headset's GPU.
+  keep their still cover.
+- **The hall wears the stash theme.** When the session starts, a few
+  invisible elements with stash's own classes (`.card`, `.btn-primary`,
+  `.btn-secondary`, a link, `.text-muted`, `.text-danger`) are measured with
+  `getComputedStyle`, so whatever theme the page shows is read, CSS
+  variables or not. The console's surfaces come from the card and buttons,
+  the hall is mixed from the page background (a step darker on a dark
+  theme, lighter on a light one) and the accent lights its lines. Every
+  text color is pushed until it reads on what it sits on (7:1 for body
+  text, 4.5:1 for the rest): stash's own danger red on its cards is only
+  2.4:1, too faint in a headset. A page that can't be read falls back to
+  the clinical palette.
+- **A hall with some atmosphere, cheaply.** Paneled walls, darker below and
+  lighter above; light seams with a soft halo between some panels; a cove
+  of light under the ceiling and a ring light with a halo; a glowing skirt
+  where wall meets floor; a floor with a pool of light, rings and a scale
+  of ticks; the lit platform; motes of light drifting in the air. The hall
+  is unlit (its shading painted into canvas textures once), glows are
+  additive quads, about 15 draw calls, no shadows or post-processing, so it
+  stays cheap on a standalone headset's GPU. It dims like a cinema while a
+  scene plays on the flat screen. In AR none of it is drawn; the console
+  and shelves keep the theme's colors over the passthrough.
 - **Covers in one draw call.** All 72 cover cards are one instanced mesh
   over a single 2048² atlas texture (256 × 144 per cover). Screenshots are
   fetched four at a time, decoded with `createImageBitmap`, drawn
@@ -312,6 +334,12 @@ window.stashXR = {
   playback?(): { sceneId: string, video: HTMLVideoElement, source: "library" | "page" } | null,
   // cb(playback()) right away, then on every change; returns unsubscribe
   onPlayback?(cb: (p: { sceneId, video, source } | null) => void): () => void,
+
+  // since 0.8.0 (optional): the session's console colors, "#rrggbb", text
+  // colors already readable on surface; a fresh object per call, null outside a session
+  palette?(): { source: "theme" | "clinical", dark: boolean, surface: string, surfaceAlt: string,
+                edge: string, text: string, muted: string, primary: string, onPrimary: string,
+                accent: string, error: string } | null,
 };
 ```
 
@@ -434,6 +462,17 @@ does not know who listens.
   not bring a hidden console back, and the console's buttons under it are
   not pressed). They stay while the console is hidden.
 
+### Palette: looking like the console (since 0.8.0)
+
+`palette()` gives the colors the console is drawn with in the running
+session: stash's theme as the page showed it when the session started
+(`source: "theme"`), or the clinical palette. `surface` is the console's
+background, `surfaceAlt` a button on it, `edge` its rim; `text`, `muted`,
+`accent` and `error` read on `surface`, `onPrimary` on `primary`. A HUD
+that paints with them looks like part of the console. It is fixed for the
+session, so read it when the session starts (in `onSession`) and paint
+with your own colors when `palette` is missing.
+
 ## Unverified on hardware
 
 Written and tested without a headset (unit tests, and a desktop harness
@@ -490,6 +529,9 @@ rendering the room and console with an ordinary camera). Not yet confirmed on th
   Each fallback gets 5 s before the next is tried. Unverified on the Pico:
   whether a media layer keeps decoding behind the session, the quad
   layer's size convention, and stash honouring `start=` on its transcode.
+- the themed hall (0.8.0): how the dark hall, its glows and the motes look
+  on the Pico's LCD (dark blue-grey can look milky there), and whether the
+  additive glows cost anything noticeable on its GPU,
 - `playback()` (0.7.0): that the in-VR player's element keeps reporting
   time, pause, seeking and rate events while the page is behind the session,
   and that a consumer's `playbackRate` (down to about 0.1×) plays smoothly

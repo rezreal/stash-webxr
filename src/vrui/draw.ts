@@ -1,27 +1,11 @@
 // Paints the widgets of a view onto the console canvas. Images come from an
-// ImageCache that asks for a redraw when one arrives. Clinical palette to
-// match the room: pale grey-white surfaces, dark text, one cyan accent.
+// ImageCache that asks for a redraw when one arrives. The colors are the
+// session's palette (theme/palette.ts): stash's theme, or the clinical look.
+import { CLINICAL, type UiColors } from "../theme/palette.ts";
 import { CANVAS_H, CANVAS_W, type Rect, type Tone, type Widget } from "./widgets.ts";
 
-const C = {
-  panel: "#f2f5f7",
-  panelEdge: "#9fd8e8",
-  side: "#e5eaee",
-  button: "#dce3e9",
-  buttonHover: "#cbd7e0",
-  active: "#c4e7f1",
-  primary: "#0b9cc2",
-  primaryHover: "#0fb3dc",
-  onPrimary: "#ffffff",
-  text: "#1b2630",
-  muted: "#5c6c79",
-  accent: "#0a87aa",
-  error: "#b8352a",
-  disabled: "#a3afb9",
-  imageBg: "#d3dbe1",
-  field: "#ffffff",
-  focus: "#0ab4dc",
-};
+// the colors of the current drawPanel call (the session's palette)
+let C: UiColors = CLINICAL.ui;
 
 const FONT = `system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
 
@@ -142,7 +126,8 @@ function imageBox(ctx: CanvasRenderingContext2D, images: ImageCache, url: string
   ctx.restore();
 }
 
-export function drawPanel(ctx: CanvasRenderingContext2D, widgets: readonly Widget[], hovered: ReadonlySet<Widget>, images: ImageCache): void {
+export function drawPanel(ctx: CanvasRenderingContext2D, widgets: readonly Widget[], hovered: ReadonlySet<Widget>, images: ImageCache, colors: UiColors = CLINICAL.ui): void {
+  C = colors;
   ctx.clearRect(0, 0, CANVAS_W, CANVAS_H);
   ctx.fillStyle = C.panel;
   roundRect(ctx, { x: 0, y: 0, w: CANVAS_W, h: CANVAS_H }, 36);
@@ -238,7 +223,7 @@ export function drawPanel(ctx: CanvasRenderingContext2D, widgets: readonly Widge
         const ky = w.rect.y + w.rect.h / 2;
         ctx.beginPath();
         ctx.arc(kx, ky, th * 0.9, 0, Math.PI * 2);
-        ctx.fillStyle = C.field;
+        ctx.fillStyle = C.knob;
         ctx.fill();
         ctx.strokeStyle = hover ? C.focus : C.primary;
         ctx.lineWidth = 5;

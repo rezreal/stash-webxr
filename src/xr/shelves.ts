@@ -31,9 +31,8 @@ import {
 import { formatDuration, stars, type SceneSummary } from "../stash/scenes.ts";
 import { CoverAtlas } from "./atlas.ts";
 import { PreviewPlayer } from "./preview.ts";
+import { CLINICAL, type RoomColors, type XRPalette } from "../theme/palette.ts";
 
-const ACCENT = new THREE.Color("#22c3e6");
-const FRAME = new THREE.Color("#ffffff");
 const TINT_NORMAL = new THREE.Color(1, 1, 1);
 const TINT_DIM = new THREE.Color(0.78, 0.8, 0.82);
 const HERO_W = 0.72;
@@ -89,15 +88,23 @@ export class Shelves {
   private readonly behind = new THREE.Matrix4().makeTranslation(0, 0, -0.004);
   private readonly tmp = { m: new THREE.Matrix4(), p: new THREE.Vector3(), q: new THREE.Quaternion(), s: new THREE.Vector3(), e: new THREE.Euler() };
 
-  constructor(maxAnisotropy: number) {
-    this.atlas = new CoverAtlas(maxAnisotropy);
+  /** the session's room colors */
+  private readonly colors: RoomColors;
+  private readonly accent: THREE.Color;
+  private readonly frame: THREE.Color;
+
+  constructor(maxAnisotropy: number, palette: XRPalette = CLINICAL) {
+    this.colors = palette.room;
+    this.accent = new THREE.Color(palette.room.accent);
+    this.frame = new THREE.Color(palette.room.frame);
+    this.atlas = new CoverAtlas(maxAnisotropy, palette.room.emptyCover);
     this.atlas.onCell = (cell) => {
       if (this.heroSlot >= 0 && this.slots[this.heroSlot]!.cell === cell) this.drawHeroFromAtlas();
     };
 
     // --- boards and light lines -----------------------------------------
-    const boardMat = new THREE.MeshLambertMaterial({ color: "#f3f6f8", side: THREE.DoubleSide });
-    const lineMat = new THREE.MeshBasicMaterial({ color: ACCENT, transparent: true, opacity: 0.85, side: THREE.DoubleSide });
+    const boardMat = new THREE.MeshLambertMaterial({ color: this.colors.board, side: THREE.DoubleSide });
+    const lineMat = new THREE.MeshBasicMaterial({ color: this.accent, toneMapped: false, transparent: true, opacity: 0.85, side: THREE.DoubleSide });
     this.disposables.push(boardMat, lineMat);
     for (const b of BAYS) {
       const arc = bayArc(b.id);
@@ -163,10 +170,10 @@ export class Shelves {
     for (let i = 0; i < n; i++) this.cards.setColorAt(i, TINT_NORMAL);
     this.cards.frustumCulled = false;
     const frameGeo = new THREE.PlaneGeometry(CARD_W + 0.018, CARD_H + 0.018);
-    const frameMat = new THREE.MeshBasicMaterial({ color: "#ffffff" });
+    const frameMat = new THREE.MeshBasicMaterial({ color: "#ffffff", toneMapped: false });
     this.frames = new THREE.InstancedMesh(frameGeo, frameMat, n);
     this.frames.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    for (let i = 0; i < n; i++) this.frames.setColorAt(i, FRAME);
+    for (let i = 0; i < n; i++) this.frames.setColorAt(i, this.frame);
     this.frames.frustumCulled = false;
     // InstancedMesh computes its bounds once, on the first raycast; cards start
     // scaled to 0 (nothing loaded yet), so that would miss them for good. The
@@ -212,7 +219,7 @@ export class Shelves {
     const heroMesh = new THREE.Mesh(heroGeo, heroMat);
     const heroFrame = new THREE.Mesh(
       new THREE.PlaneGeometry(HERO_W + 0.024, (HERO_W * 9) / 16 + 0.024),
-      new THREE.MeshBasicMaterial({ color: ACCENT }),
+      new THREE.MeshBasicMaterial({ color: this.accent, toneMapped: false }),
     );
     heroFrame.position.z = -0.004;
     heroMesh.add(heroFrame);
@@ -233,13 +240,13 @@ export class Shelves {
     const { ctx } = l;
     ctx.clearRect(0, 0, 1024, 96);
     ctx.font = `600 44px ${FONT}`;
-    ctx.fillStyle = "#3d4b56";
+    ctx.fillStyle = this.colors.label;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     // letter-spaced caps, the clinical signage look
     const spaced = text.split("").join(" ");
     ctx.fillText(spaced, 512, 50);
-    ctx.fillStyle = "#22c3e6";
+    ctx.fillStyle = this.colors.accent;
     ctx.fillRect(512 - 40, 86, 80, 4);
     l.tex.needsUpdate = true;
   }
@@ -288,15 +295,17 @@ export class Shelves {
     const s = hit.slot;
     const { ctx, tex } = this.hover;
     ctx.clearRect(0, 0, 1024, 128);
-    ctx.fillStyle = "rgba(250, 252, 253, 0.96)";
+    ctx.globalAlpha = 0.96;
+    ctx.fillStyle = this.colors.tagBg;
     ctx.beginPath();
     ctx.roundRect?.(4, 4, 1016, 120, 24);
     if (!ctx.roundRect) ctx.rect(4, 4, 1016, 120);
     ctx.fill();
-    ctx.strokeStyle = "#22c3e6";
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = this.colors.accent;
     ctx.lineWidth = 4;
     ctx.stroke();
-    ctx.fillStyle = "#1b2630";
+    ctx.fillStyle = this.colors.tagText;
     ctx.textBaseline = "middle";
     ctx.textAlign = "left";
     ctx.font = `600 46px ${FONT}`;
@@ -309,7 +318,7 @@ export class Shelves {
     ctx.fillText(title, 32, 66);
     if (meta) {
       ctx.font = `36px ${FONT}`;
-      ctx.fillStyle = "#0a87aa";
+      ctx.fillStyle = this.colors.tagMeta;
       ctx.textAlign = "right";
       ctx.fillText(meta, 992, 66);
     }
@@ -399,7 +408,7 @@ export class Shelves {
       // the frame sits a few mm behind the card
       m.multiply(this.behind);
       this.frames.setMatrixAt(i, m);
-      this.frames.setColorAt(i, i === this.hovered ? ACCENT : FRAME);
+      this.frames.setColorAt(i, i === this.hovered ? this.accent : this.frame);
       this.cards.setColorAt(i, this.heroSlot >= 0 && i !== this.heroSlot ? TINT_DIM : TINT_NORMAL);
     }
     this.cards.instanceMatrix.needsUpdate = true;

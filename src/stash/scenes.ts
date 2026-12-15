@@ -5,6 +5,7 @@
 // graphql.ts (plain fetch, same origin, stash's session cookie).
 import { graphqlRequest, type GraphQLOptions } from "./graphql.ts";
 import { findPerformers, type PerformerPage, type PerformerQuery } from "./performers.ts";
+import { readSceneView, type SceneView } from "../play/sceneView.ts";
 
 export type SortKey = "date" | "created_at" | "rating" | "last_played_at" | "play_count" | "title" | "random";
 
@@ -89,6 +90,8 @@ export interface SceneDetail extends SceneSummary {
   stream: string | null;
   /** file basename and path: VR files are usually named for their projection */
   fileNames: string[];
+  /** how it was last shown in VR (its webxr_view custom field), null: never changed */
+  view: SceneView | null;
 }
 
 /** one of stash's sceneStreams: the direct stream and its transcodes */
@@ -146,7 +149,13 @@ export const FIND_SCENE = `query StashWebXRScene($id: ID!) {
     scene_markers { id title seconds primary_tag { name } }
     files { path }
     paths { stream }
+    custom_fields
   }
+}`;
+
+/** one scene custom field: partial sets it, remove deletes it; the others stay */
+export const SCENE_FIELD = `mutation StashWebXRSceneField($input: SceneUpdateInput!) {
+  sceneUpdate(input: $input) { id }
 }`;
 
 export const SCENE_STREAMS = `query StashWebXRStreams($id: ID!) {
@@ -188,6 +197,7 @@ interface RawScene {
   play_count?: number | null;
   files?: { basename?: string; path?: string; duration?: number; width?: number; height?: number }[];
   paths?: { screenshot?: string | null; preview?: string | null; stream?: string | null };
+  custom_fields?: Record<string, unknown> | null;
   performers?: Named[];
   details?: string | null;
   studio?: { name?: string } | null;
@@ -234,6 +244,7 @@ export function toDetail(s: RawScene): SceneDetail {
     height: finiteOrNull(file?.height),
     stream: s.paths?.stream || null,
     fileNames: [file?.basename, file?.path].filter((n): n is string => !!n),
+    view: readSceneView(s.custom_fields),
   };
 }
 
@@ -253,6 +264,8 @@ export interface SceneSource {
   uiConfig(): Promise<unknown>;
   saveActivity(id: string, resumeSec: number, playDurationSec: number): Promise<void>;
   addPlay(id: string): Promise<void>;
+  /** sets (JSON) or removes (null) the scene's webxr_view custom field */
+  saveSceneField(id: string, field: string, value: string | null): Promise<void>;
 }
 
 const TOP_N = 24;
@@ -296,6 +309,10 @@ export function stashSceneSource(opts: GraphQLOptions = {}): SceneSource {
     },
     async addPlay(id) {
       await graphqlRequest(ADD_PLAY, { id }, opts);
+    },
+    async saveSceneField(id, field, value) {
+      const custom_fields = value === null ? { remove: [field] } : { partial: { [field]: value } };
+      await graphqlRequest(SCENE_FIELD, { input: { id, custom_fields } }, opts);
     },
   };
 }

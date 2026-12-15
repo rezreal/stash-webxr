@@ -10,13 +10,14 @@ export function summary(id: number, p: Partial<SceneSummary> = {}): SceneSummary
 }
 
 export function detail(id: number, p: Partial<SceneDetail> = {}): SceneDetail {
-  return { ...summary(id), details: "", studio: null, tags: [], markers: [], width: 1920, height: 1080, stream: `/scene/${id}/stream`, fileNames: [`scene${id}.mp4`], ...p };
+  return { ...summary(id), details: "", studio: null, tags: [], markers: [], width: 1920, height: 1080, stream: `/scene/${id}/stream`, fileNames: [`scene${id}.mp4`], view: null, ...p };
 }
 
 /** a source with `total` scenes; records queries; calls can be held to test races */
 export function fakeSource(total = 40) {
   const queries: SceneQuery[] = [];
   const performerQueries: PerformerQuery[] = [];
+  const fieldWrites: { id: string; field: string; value: string | null }[] = [];
   let performerTotal = 30;
   const tags: NamedCount[] = [{ id: "t1", name: "Beach", count: 5 }, { id: "t2", name: "Night", count: 3 }];
   const performers: NamedCount[] = [{ id: "p1", name: "Ann", count: 4 }];
@@ -56,11 +57,15 @@ export function fakeSource(total = 40) {
     },
     async saveActivity() {},
     async addPlay() {},
+    async saveSceneField(id, field, value) {
+      fieldWrites.push({ id, field, value });
+    },
   };
   return {
     source,
     queries,
     performerQueries,
+    fieldWrites,
     setTotal: (n: number) => (total = n),
     setPerformerTotal: (n: number) => (performerTotal = n),
     holdNext() {

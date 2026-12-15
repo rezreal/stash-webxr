@@ -1,7 +1,9 @@
 // How the in-VR player shows a scene: a flat screen (2D, or side-by-side
 // 3D), or a sphere around you (180° or 360°, mono or stereo). The guess
 // reads the file name and title, stash's tags and the frame's aspect; a
-// per-scene override (the console's View button) is kept in localStorage.
+// per-scene choice (the console's View button) is kept with the scene in
+// stash (play/sceneView.ts). Before 0.10 it was kept in the browser's
+// localStorage; such a choice is moved to the scene the next time it plays.
 // Also the sizes the player builds from it and what window.stashXR.screen()
 // reports for it. Pure.
 
@@ -93,6 +95,15 @@ export function loadOverride(storage: StorageLike | undefined, sceneId: string):
     return v && (PROJECTIONS as string[]).includes(v) ? (v as Projection) : null;
   } catch {
     return null;
+  }
+}
+
+/** the old per-browser choice, once it moved to the scene's webxr_view field */
+export function clearOverride(storage: StorageLike | undefined, sceneId: string): void {
+  try {
+    storage?.removeItem(KEY(sceneId));
+  } catch {
+    // nothing to clear
   }
 }
 

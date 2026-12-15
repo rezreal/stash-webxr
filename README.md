@@ -97,7 +97,7 @@ hidden then). The console shows the controls:
 | seek bar | click where to go; the ticks are the scene's markers |
 | markers | the buttons under the controls jump there |
 | **Mute** / volume bar | the volume is kept for next time |
-| **View** | cycles Flat 2D, Flat 3D (SBS), 180° 3D (SBS), 180° 2D, 360° 2D, 360° 3D (top/bottom); "auto" marks the guess, any other choice is kept for that scene |
+| **View** | cycles Flat 2D, Flat 3D (SBS), 180° 3D (SBS), 180° 2D, 360° 2D, 360° 3D (top/bottom); "auto" marks the guess, any other choice is kept with the scene in stash (its `webxr_view` custom field), so every headset shows it that way |
 | **Hide console** | or grip (squeeze); any click or grip brings it back (a click on another plugin's HUD stays that HUD's) |
 
 If the browser refuses sound without a click, the scene starts muted and
@@ -493,6 +493,9 @@ rendering the room and console with an ordinary camera). Not yet confirmed on th
   browser (codecs, 8K frames, frame rate), sound started from an XR select,
   the per-eye layers for SBS / top-bottom, and the projection guesses
   against real VR files,
+- writing the `webxr_view` scene custom field (`sceneUpdate` with
+  `custom_fields.partial` / `remove`) and reading `custom_fields` in
+  `findScene`, against a real stash v0.31,
 - `sceneSaveActivity` / `sceneAddPlay` and the `ui` config's
   `trackActivity` / `minimumPlayPercent` against stash v0.31,
 - whether an XR `select` grants the user activation `requestFullscreen()`

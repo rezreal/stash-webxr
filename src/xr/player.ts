@@ -19,9 +19,9 @@ import {
   eyeUv,
   flatSize,
   guessProjection,
+  clearOverride,
   loadOverride,
   nextProjection,
-  saveOverride,
   screenSpec,
   shapeOf,
   stereoOf,
@@ -31,6 +31,7 @@ import {
 } from "../play/projection.ts";
 import { frameRect } from "../play/focus.ts";
 import { pickTranscode } from "../play/transcode.ts";
+import { SceneViewWriter, VIEW_FIELD, type SceneView } from "../play/sceneView.ts";
 import type { Rect } from "../contract.ts";
 import { ProgressTracker, type PlayerPrefs, type PlaybackSample } from "../play/progress.ts";
 import type { SceneDetail, SceneSource } from "../stash/scenes.ts";
@@ -158,6 +159,9 @@ export class ScenePlayer {
   private volume: number;
   private builtFor = "";
   private auto: boolean;
+  /** the scene's stored view, as changed in this session */
+  private sceneView: SceneView;
+  private readonly writer: SceneViewWriter;
 
   constructor(o: ScenePlayerOptions) {
     this.o = o;
@@ -165,9 +169,16 @@ export class ScenePlayer {
     this.log = o.log ?? (() => undefined);
     const s = o.scene;
     this.guess = guessProjection({ width: s.width, height: s.height, names: [...s.fileNames, s.title], tags: s.tags.map((t) => t.name) });
-    const override = loadOverride(o.storage, s.id);
-    this.projection = override ?? this.guess;
-    this.auto = override === null;
+    this.sceneView = { ...(s.view ?? {}) };
+    this.writer = new SceneViewWriter((value) => o.source.saveSceneField(s.id, VIEW_FIELD, value), 1500, this.log);
+    // a choice from before 0.10, kept in this browser: moves to the scene
+    const legacy = this.sceneView.projection ? null : loadOverride(o.storage, s.id);
+    if (legacy) {
+      this.storeView({ projection: legacy });
+      clearOverride(o.storage, s.id);
+    }
+    this.projection = this.sceneView.projection ?? this.guess;
+    this.auto = !this.sceneView.projection;
     this.tracker = new ProgressTracker(s.id, o.source, o.prefs, this.log);
     this.volume = readVolume(o.storage);
 
@@ -394,7 +405,8 @@ export class ScenePlayer {
         return;
       case "projection": {
         this.projection = nextProjection(this.projection);
-        saveOverride(this.o.storage, this.scene.id, this.projection, this.guess);
+        // the guess itself is not stored, so a better guess later still wins
+        this.storeView({ projection: this.projection === this.guess ? undefined : this.projection });
         this.auto = this.projection === this.guess;
         this.build();
         this.o.onChange();
@@ -417,9 +429,20 @@ export class ScenePlayer {
     this.tracker.update(this.sample());
   }
 
+  /** changes the scene's stored view (written to stash shortly after) */
+  private storeView(patch: Partial<SceneView>): void {
+    const next: SceneView = { ...this.sceneView, ...patch };
+    for (const k of Object.keys(next) as (keyof SceneView)[]) if (next[k] === undefined) delete next[k];
+    this.sceneView = next;
+    // the detail the console holds: reopening the scene shows the same
+    this.scene.view = Object.keys(next).length ? { ...next } : null;
+    this.writer.set(next);
+  }
+
   /** saves progress, stops the video and frees the GPU side; resolves once saved */
   async stop(): Promise<void> {
     if (this.stopped) return;
+    const viewSaved = this.writer.flush();
     const saved = this.tracker.flush(this.sample());
     this.stopped = true;
     const v = this.video;
@@ -429,6 +452,6 @@ export class ScenePlayer {
     this.clearMeshes();
     this.texture.dispose();
     this.material.dispose();
-    await saved;
+    await Promise.all([saved, viewSaved]);
   }
 }

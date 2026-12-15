@@ -1,0 +1,76 @@
+// How a scene is shown in VR, kept with the scene in stash: one custom
+// field, `webxr_view`, holding JSON. Written only when the viewer changes
+// something (the console's View button and friends), so every headset and
+// browser shows the scene the same way afterwards. Other plugins' custom
+// fields are left alone (a partial update). Pure, apart from the writer's
+// timer.
+import { PROJECTIONS, type Projection } from "./projection.ts";
+
+export const VIEW_FIELD = "webxr_view";
+
+export interface SceneView {
+  projection?: Projection;
+}
+
+/** the view stored in a scene's custom fields; null when none (or unreadable) */
+export function readSceneView(customFields: Readonly<Record<string, unknown>> | null | undefined): SceneView | null {
+  const raw = customFields?.[VIEW_FIELD];
+  let o: unknown = raw;
+  if (typeof raw === "string") {
+    try {
+      o = JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+  if (!o || typeof o !== "object") return null;
+  const r = o as Record<string, unknown>;
+  const v: SceneView = {};
+  if (typeof r.projection === "string" && (PROJECTIONS as string[]).includes(r.projection)) v.projection = r.projection as Projection;
+  return Object.keys(v).length ? v : null;
+}
+
+/** the field's value; null removes the field (nothing worth keeping) */
+export function writeSceneView(v: SceneView): string | null {
+  const out: SceneView = {};
+  if (v.projection) out.projection = v.projection;
+  return Object.keys(out).length ? JSON.stringify(out) : null;
+}
+
+/**
+ * Coalesces quick changes (clicking View through the projections) into one
+ * write after `delayMs`; flush() writes a pending change now.
+ */
+export class SceneViewWriter {
+  private pending: SceneView | null = null;
+  private timer: ReturnType<typeof setTimeout> | null = null;
+
+  private readonly save: (value: string | null) => Promise<void>;
+  private readonly delayMs: number;
+  private readonly log: (...a: unknown[]) => void;
+
+  constructor(save: (value: string | null) => Promise<void>, delayMs = 1500, log: (...a: unknown[]) => void = () => undefined) {
+    this.save = save;
+    this.delayMs = delayMs;
+    this.log = log;
+  }
+
+  set(v: SceneView): void {
+    this.pending = { ...v };
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = setTimeout(() => void this.flush(), this.delayMs);
+  }
+
+  async flush(): Promise<void> {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+    const v = this.pending;
+    this.pending = null;
+    if (!v) return;
+    try {
+      await this.save(writeSceneView(v));
+    } catch (err) {
+      this.log("[webxr] could not save the scene's view", err);
+    }
+  }
+}

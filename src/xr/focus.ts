@@ -72,8 +72,9 @@ export class FocusScreen {
   }
 
   private pickProjection(w: number, h: number): Projection {
-    if (this.override) return this.override;
     const d = this.detail;
+    if (d?.view?.projection) return d.view.projection;
+    if (this.override) return this.override;
     return guessProjection({ width: w, height: h, names: d ? [...d.fileNames, d.title] : [], tags: d ? d.tags.map((t) => t.name) : [] });
   }
 

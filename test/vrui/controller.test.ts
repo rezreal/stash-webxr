@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { VrUi } from "../../src/vrui/controller.ts";
 import { DEFAULT_QUERY } from "../../src/stash/scenes.ts";
 import { KEY_ENTER } from "../../src/vrui/layout.ts";
+import type { Action } from "../../src/vrui/widgets.ts";
 import { fakeSource, tick } from "./fakes.ts";
 
 function make(total = 40, extra: Partial<ConstructorParameters<typeof VrUi>[0]> = {}) {
@@ -277,6 +278,23 @@ describe("VR library controller", () => {
     ui.act(chip.action);
     await tick();
     assert.deepEqual(f.queries.at(-1)!.performerIds, ["p9"]);
+  });
+
+  it("the sidebar's Passthrough switch: only when the session can, and the console redraws", async () => {
+    let on = false;
+    let switched = 0;
+    const { ui } = make(30, { passthrough: () => on, onPassthrough: () => (switched++, (on = !on)) });
+    ui.start();
+    await tick();
+    const btn = () => ui.widgets().find((w) => w.kind === "button" && w.label === "Passthrough") as { action: Action; active?: boolean } | undefined;
+    assert.equal(btn()!.active, false);
+    ui.act(btn()!.action);
+    assert.equal(switched, 1);
+    assert.equal(btn()!.active, true, "redrawn with the new state");
+    const none = make(30);
+    none.ui.start();
+    await tick();
+    assert.equal(none.ui.widgets().some((w) => w.kind === "button" && w.label === "Passthrough"), false);
   });
 });
 

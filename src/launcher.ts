@@ -44,8 +44,13 @@ function changed(): void {
 /**
  * focusOnly: started by window.stashXR.enter() for another plugin's video:
  * the library never shows (see StartOptions.focusOnly).
+ *
+ * arCapable (the dialog's probe saw immersive-ar): Enter VR asks for an AR
+ * session too, showing the hall, so the console's Passthrough button can
+ * switch to the real room and back without a new session. If the browser
+ * refuses it, a VR session as before.
  */
-export async function enterVR(settings: WebXRSettings, probeRows: CapabilityRow[], mode: XRMode = "immersive-vr", focusOnly = false): Promise<void> {
+export async function enterVR(settings: WebXRSettings, probeRows: CapabilityRow[], mode: XRMode = "immersive-vr", focusOnly = false, arCapable = false): Promise<void> {
   if (running || starting) return;
   if (!control) throw new Error("webxr: not initialised");
   const xr = navigator.xr;
@@ -57,7 +62,16 @@ export async function enterVR(settings: WebXRSettings, probeRows: CapabilityRow[
   let session: XRSession | undefined;
   let cleanupExits: (() => void) | undefined;
   try {
-    session = await xr.requestSession(mode, { optionalFeatures: [...OPTIONAL_FEATURES] });
+    const look = mode === "immersive-ar" ? "passthrough" : "hall";
+    if (mode === "immersive-vr" && arCapable && !focusOnly) {
+      try {
+        session = await xr.requestSession("immersive-ar", { optionalFeatures: [...OPTIONAL_FEATURES] });
+        mode = "immersive-ar";
+      } catch (err) {
+        console.warn("[webxr] AR session refused, entering VR", err);
+      }
+    }
+    session ??= await xr.requestSession(mode, { optionalFeatures: [...OPTIONAL_FEATURES] });
     // ways out exist from the first moment, before anything can go wrong
     const s = session;
     const endNow = () => void s.end().catch(() => undefined);
@@ -72,6 +86,7 @@ export async function enterVR(settings: WebXRSettings, probeRows: CapabilityRow[
     const app = await chunk.startApp({
       session,
       mode,
+      passthrough: look === "passthrough",
       focusOnly,
       settings,
       control,

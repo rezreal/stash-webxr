@@ -24,6 +24,8 @@ export interface PlayerView {
   projection: Projection;
   /** projection is the guess (no per-scene override) */
   auto: boolean;
+  /** passthrough while this scene plays; null: the session cannot show it */
+  passthrough?: boolean | null;
   /** the element's playback rate when it is not 1 (another plugin may slow the video down); shown next to the state */
   rate?: number;
 }
@@ -52,6 +54,8 @@ export function playerLayout(p: PlayerView): Widget[] {
   const h = 76;
   out.push({ kind: "button", rect: r(PAD, 32, SIDE_W, h), label: "◀ Library", action: { type: "stopPlayer" } });
   out.push({ kind: "button", rect: r(PAD, 32 + h + 14, SIDE_W, h), label: "Hide console", action: { type: "player", cmd: { cmd: "hideConsole" } } });
+  if (typeof p.passthrough === "boolean")
+    out.push({ kind: "button", rect: r(PAD, 32 + 2 * (h + 14), SIDE_W, h), label: "Passthrough", action: { type: "player", cmd: { cmd: "passthrough" } }, active: p.passthrough });
   out.push({ kind: "button", rect: r(PAD, CANVAS_H - 32 - 2 * h - 14, SIDE_W, h), label: "Re-centre", action: { type: "recenter" } });
   out.push({ kind: "button", rect: r(PAD, CANVAS_H - 32 - h, SIDE_W, h), label: "Exit VR", action: { type: "exit" } });
 

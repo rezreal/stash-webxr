@@ -65,10 +65,17 @@ explains the https requirement.
 
 **AR (passthrough).** Where the browser supports `immersive-ar`, the dialog
 also offers **Enter AR**. You get the same shelves, previews and console,
-but in your own room: no white hall, and the shelves stand at 1.8 m instead
+but in your own room: no hall, and the shelves stand at 1.8 m instead
 of 3 m so they fit inside real walls. They are scaled about your eyes, so
 they look exactly as large as in VR. Everything else (pointing, paging, Play,
 `window.stashXR`) works the same.
+
+On such a browser **Enter VR** starts an AR session too, drawing the hall
+over everything, so **Passthrough** in the console's sidebar switches
+between the hall and your room at any time, without leaving the session.
+While a scene plays, the player's own **Passthrough** button does the same
+for that scene and keeps the choice with it (below). If the browser refuses
+the AR session, Enter VR starts a plain VR session, without the switch.
 
 Build from source: `npm install`, then `npm run check` (type check, tests,
 bundle) or `./build.sh` for the package source in `dist/`. Every push to
@@ -99,6 +106,7 @@ hidden then). The console shows the controls:
 | markers | the buttons under the controls jump there |
 | **Mute** / volume bar | the volume is kept for next time |
 | **View** | cycles Flat 2D, Flat 3D (SBS), 180° 3D (SBS), 180° 2D, 360° 2D, 360° 3D (top/bottom); "auto" marks the guess, any other choice is kept with the scene in stash (its `webxr_view` custom field), so every headset shows it that way |
+| **Passthrough** | (AR-capable sessions only) this scene in your room or in the hall; kept with the scene like View, so it plays that way next time. Until changed, a scene follows the room's switch |
 | **Hide console** | or grip (squeeze); any click or grip brings it back (a click on another plugin's HUD stays that HUD's) |
 
 If the browser refuses sound without a click, the scene starts muted and
@@ -474,6 +482,10 @@ rendering the room and console with an ordinary camera). Not yet confirmed on th
   uploads at most 4 per second),
 - whether the Pico browser offers `immersive-ar` with passthrough (the
   readout shows it), and how the room reads over the real one,
+- an AR session that draws the opaque hall in place of a VR session (Enter
+  VR on AR-capable browsers): whether it looks and performs the same
+  (frame rate, hand tracking, the passthrough fade-in before the first
+  frame), and switching passthrough mid-session,
 - preview clips on a video texture in the Pico browser, and whether it
   allows preview sound inside the session,
 - the **picture watch** (0.6.2), for "sound, no picture": while a video

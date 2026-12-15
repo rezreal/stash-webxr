@@ -22,6 +22,11 @@
 // window.stashXR.playback() follows what plays: the in-VR player's element
 // ("library"), or focus mode's page element ("page", re-read every frame, so
 // a swapped element is announced).
+//
+// Passthrough: an AR session shows either the hall (opaque, like VR) or the
+// viewer's own room, switched on the console without a new session. A scene
+// can keep its own choice (its webxr_view field); the room's applies
+// otherwise. A VR session has no switch.
 import * as THREE from "three";
 import { VrUi } from "../vrui/controller.ts";
 import { ImageCache, drawPanel } from "../vrui/draw.ts";
@@ -91,15 +96,18 @@ function listValue(l: Loadable<ListPage>): ListPage | undefined {
 
 export async function startApp(o: StartOptions): Promise<RunningApp> {
   const { session, control } = o;
-  // AR: the headset's passthrough shows through wherever nothing is drawn
+  // AR: the headset's passthrough shows through wherever nothing is drawn;
+  // drawing the hall's opaque background makes it a VR room again
   const blend = session.environmentBlendMode;
-  const passthrough = o.mode === "immersive-ar" || (blend !== undefined && blend !== "opaque");
+  const canPassthrough = o.mode === "immersive-ar" || (blend !== undefined && blend !== "opaque");
+  /** the room's choice (the sidebar's Passthrough button) */
+  let roomPassthrough = canPassthrough && o.passthrough !== false;
   const refType = await pickReferenceSpace(session);
   // the colors: stash's theme as the page shows it now, or the clinical look
   const palette = paletteFor(o.settings.colors, o.settings.colors === "theme" ? domProbe(document) : null);
 
-  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: passthrough, powerPreference: "high-performance" });
-  if (passthrough) renderer.setClearColor(0x000000, 0);
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: canPassthrough, powerPreference: "high-performance" });
+  if (canPassthrough) renderer.setClearColor(0x000000, 0);
   renderer.xr.enabled = true;
   renderer.xr.setReferenceSpaceType(refType);
   renderer.xr.setFoveation(0.3);
@@ -115,7 +123,7 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
   const scene = new THREE.Scene();
   const roomBg = new THREE.Color(palette.room.background);
   const voidBg = new THREE.Color(palette.room.void);
-  scene.background = passthrough ? null : o.focusOnly ? voidBg : roomBg;
+  scene.background = roomPassthrough ? null : o.focusOnly ? voidBg : roomBg;
   const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 200);
   scene.add(camera);
 
@@ -124,13 +132,12 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
   const eyes = new THREE.Group();
   rigGroup.add(eyes);
   scene.add(rigGroup);
-  const world = createWorld({ passthrough, palette });
+  const world = createWorld({ palette });
   rigGroup.add(world.group);
   const shelves = new Shelves(renderer.capabilities.getMaxAnisotropy(), palette);
   eyes.add(shelves.group);
   // in a real room 3 m shelves would stand in or behind the walls: scaled about
-  // the eyes, they come to 1.8 m and look exactly as large as in VR
-  if (passthrough) shelves.group.scale.setScalar(AR_SHELF_SCALE);
+  // the eyes, they come to 1.8 m and look exactly as large as in VR (stageRoom)
 
   // --- panel -------------------------------------------------------------
   const canvas = document.createElement("canvas");
@@ -178,7 +185,7 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
     if (video) {
       // the video screen (or the stand-in plane ahead on a sphere), see projection.ts screenSpec
       const spec = video.screenLocal();
-      const k = playerScale;
+      const k = arScale();
       eyes.updateMatrixWorld(true);
       const origin = eyes.localToWorld(new THREE.Vector3(0, spec.centre.y * k, spec.centre.z * k));
       const q = eyes.getWorldQuaternion(new THREE.Quaternion());
@@ -232,7 +239,10 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
 
   // --- in-VR player -------------------------------------------------------
   let player: ScenePlayer | null = null;
-  const playerScale = passthrough ? AR_SHELF_SCALE : 1;
+  /** passthrough now: the scene's own choice while one plays, else the room's */
+  const seeThrough = (): boolean => canPassthrough && (player?.passthrough() ?? roomPassthrough);
+  /** AR: the shelves, the player and focus mode closer, same apparent size */
+  const arScale = (): number => (seeThrough() ? AR_SHELF_SCALE : 1);
   // the video readout: the setting shows it always, a lasting problem on its own
   const videoDebug = new VideoDebugPanel();
   eyes.add(videoDebug.mesh);
@@ -341,7 +351,7 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
     if (mediaOn && mediaLayer && el) {
       // where the screen is: rig-local spec -> refSpace (three's world)
       const spec = target.screenLocal();
-      const k = playerScale;
+      const k = arScale();
       eyes.updateMatrixWorld(true);
       eyes.getWorldQuaternion(tmpQ);
       const flat = !target.immersive();
@@ -385,7 +395,7 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
   world.group.traverse((obj) => {
     if ((obj as THREE.Light).isLight) lights.push({ light: obj as THREE.Light, intensity: (obj as THREE.Light).intensity });
   });
-  /** the hall's meshes as they were (AR hides them already); the lights stay on for the stand */
+  /** the hall's meshes as they were; the lights stay on for the stand */
   const hallMeshes = world.group.children.filter((c) => !(c as THREE.Light).isLight).map((c) => ({ obj: c, visible: c.visible }));
   const setConsole = (visible: boolean) => {
     panel.visible = visible && !inFocus();
@@ -397,11 +407,16 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
     const p = player;
     const focus = inFocus();
     shelves.group.visible = !p && !focus;
-    for (const m of hallMeshes) m.obj.visible = m.visible && !focus && !(p && p.immersive());
+    const pt = seeThrough();
+    for (const m of hallMeshes) m.obj.visible = m.visible && !pt && !focus && !(p && p.immersive());
     for (const l of lights) l.light.intensity = l.intensity * (p ? 0.25 : 1);
     world.dim(p ? 0.25 : 1);
     if (p || focus) shelves.setHovered(null);
-    if (!passthrough) scene.background = focus ? voidBg : roomBg;
+    scene.background = pt ? null : focus ? voidBg : roomBg;
+    const k = arScale();
+    shelves.group.scale.setScalar(k);
+    focusGroup.scale.setScalar(k);
+    p?.group.scale.setScalar(k);
     panel.visible = panel.visible && !focus;
     stand.visible = panel.visible;
   };
@@ -409,7 +424,6 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
   // --- focus mode ---------------------------------------------------------
   /** the focus group: the page video and the HUDs, scaled like the player in AR */
   const focusGroup = new THREE.Group();
-  focusGroup.scale.setScalar(passthrough ? AR_SHELF_SCALE : 1);
   eyes.add(focusGroup);
   let focusScreen: FocusScreen | null = null;
   const inFocus = () => o.focusOnly || focusScreen !== null;
@@ -489,7 +503,7 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
     const views = control.huds().map((e) => hudViews.get(e)).filter((v): v is HudView => !!v);
     const sizes = views.map((v) => ({ widthM: v.entry.widthM, canvasW: v.entry.canvas.width, canvasH: v.entry.canvas.height }));
     const cur = focusScreen?.current() ?? { projection: "flat" as const, w: 1920, h: 1080 };
-    const k = focus ? playerScale : 1;
+    const k = focus ? arScale() : 1;
     const places = focus ? hudPlaces(cur.projection, cur.w, cur.h, sizes) : sideHudPlaces(sizes);
     views.forEach((v, i) => {
       const pl = places[i]!;
@@ -522,12 +536,10 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
     });
     player = p;
     control.setPlayback({ sceneId: scene.id, video: p.video, source: "library" });
-    // AR: closer, same apparent size, like the shelves
-    p.group.scale.setScalar(playerScale);
     eyes.add(p.group);
     stageRoom();
     setConsole(true);
-    ui.showPlayer(p.view());
+    ui.showPlayer(playerView(p));
     return true;
   };
   const stopPlayer = async (): Promise<void> => {
@@ -541,8 +553,16 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
     syncShelves = true;
     await p.stop();
   };
+  /** what the console shows of the player, with the passthrough switch */
+  const playerView = (p: ScenePlayer) => ({ ...p.view(), passthrough: canPassthrough ? seeThrough() : null });
   const playerCommand = (cmd: PlayerCmd, value?: number) => {
     if (cmd.cmd === "hideConsole") return setConsole(!panel.visible);
+    if (cmd.cmd === "passthrough") {
+      if (player && canPassthrough) player.setPassthrough(!seeThrough());
+      stageRoom();
+      playerChanged = true;
+      return;
+    }
     player?.command(cmd, value);
     if (cmd.cmd === "projection") stageRoom();
     playerChanged = true;
@@ -557,6 +577,12 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
       syncShelves = true;
     },
     onRecenter: recenter,
+    passthrough: () => (canPassthrough ? roomPassthrough : null),
+    onPassthrough: () => {
+      if (!canPassthrough) return;
+      roomPassthrough = !roomPassthrough;
+      stageRoom();
+    },
     onExit: () => void endSession(),
     playInVr: startPlayer,
     onPlayer: playerCommand,
@@ -886,7 +912,7 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
       player.frame();
       if (playerChanged || Math.floor(player.video.currentTime || 0) !== ui.state.player?.timeSec) {
         playerChanged = false;
-        ui.updatePlayer(player.view());
+        ui.updatePlayer(playerView(player));
       }
     }
     if (syncShelves) {

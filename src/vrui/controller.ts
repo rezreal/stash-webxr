@@ -30,6 +30,10 @@ export interface VrUiOptions {
   onStopPlayer?(): void;
   onExit(): void;
   onRecenter(): void;
+  /** the room's passthrough on / off; absent when the session cannot show it */
+  onPassthrough?(): void;
+  /** the room's passthrough now, null when the session cannot show it */
+  passthrough?(): boolean | null;
   /** rows for the XR info view, read when it is shown */
   infoRows(): CapabilityRow[];
   /** the hand test view's state, read when it is shown */
@@ -93,7 +97,7 @@ export class VrUi {
     if (!this.widgetsCache) {
       const infoRows = this.state.view === "info" ? this.o.infoRows() : [];
       const hands = this.state.view === "hands" ? this.o.handTest?.() : undefined;
-      this.widgetsCache = layout(this.state, { perPage: this.o.perPage, infoRows, hands });
+      this.widgetsCache = layout(this.state, { perPage: this.o.perPage, infoRows, hands, passthrough: this.o.passthrough?.() ?? null });
     }
     return this.widgetsCache;
   }
@@ -329,6 +333,10 @@ export class VrUi {
         return;
       case "recenter":
         this.o.onRecenter();
+        return;
+      case "passthrough":
+        this.o.onPassthrough?.();
+        this.changed();
         return;
       case "exit":
         this.o.onExit();

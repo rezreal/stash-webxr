@@ -58,6 +58,8 @@ export interface LayoutOptions {
   infoRows: CapabilityRow[];
   /** the hand test view's state, while it is shown */
   hands?: HandTestView;
+  /** passthrough on / off; null or absent: the session cannot show it */
+  passthrough?: boolean | null;
 }
 
 const PAD = 24;
@@ -76,7 +78,7 @@ export function filterCount(q: SceneQuery): number {
   return q.tagIds.length + q.performerIds.length + (q.minRating > 0 ? 1 : 0);
 }
 
-function sidebar(s: UiState): Widget[] {
+function sidebar(s: UiState, o: LayoutOptions): Widget[] {
   const out: Widget[] = [];
   const h = 76;
   let y = 32;
@@ -98,7 +100,10 @@ function sidebar(s: UiState): Widget[] {
     out.push({ kind: "button", rect: r(PAD, y, SIDE_W, h), label: "Filters…", action: { type: "view", view: "filters" }, disabled: true });
     y += h + 14;
   }
-  y = CANVAS_H - 32 - 4 * h - 3 * 14;
+  const pt = typeof o.passthrough === "boolean";
+  const n2 = pt ? 5 : 4;
+  y = CANVAS_H - 32 - n2 * h - (n2 - 1) * 14;
+  if (pt) add("Passthrough", { type: "passthrough" }, o.passthrough === true);
   add("Re-centre", { type: "recenter" });
   add("XR info", { type: "view", view: "info" }, s.view === "info");
   add("Hand test", { type: "view", view: "hands" }, s.view === "hands");
@@ -427,5 +432,5 @@ export function layout(s: UiState, o: LayoutOptions): Widget[] {
             : s.view === "hands"
               ? handTestLayout(o.hands ?? { slots: [], events: [] }, X0, X1)
               : home(s, o);
-  return [...sidebar(s), ...content];
+  return [...sidebar(s, o), ...content];
 }

@@ -10,8 +10,10 @@ export type XRMode = "immersive-vr" | "immersive-ar";
 
 export interface StartOptions {
   session: XRSession;
-  /** what was requested; AR = passthrough: no hall, shelves closer */
+  /** what was requested; an AR session can show the hall (VR) or your room (passthrough), switchable */
   mode: XRMode;
+  /** in an AR session: start with passthrough (default) or with the hall */
+  passthrough?: boolean;
   /**
    * started by window.stashXR.enter() for another plugin's video: focus mode
    * from the first frame, no library, and releasing the focus keeps it

@@ -320,6 +320,17 @@ export class ScenePlayer {
     return this.projection;
   }
 
+  /** passthrough while this scene plays, as kept with the scene; null: as the room is */
+  passthrough(): boolean | null {
+    return this.sceneView.passthrough ?? null;
+  }
+
+  /** keeps this scene's passthrough choice with the scene */
+  setPassthrough(on: boolean): void {
+    this.storeView({ passthrough: on });
+    this.o.onChange();
+  }
+
   /** whether the player fills the view (sphere): the room is hidden then */
   immersive(): boolean {
     return shapeOf(this.projection) !== "flat";
@@ -413,6 +424,8 @@ export class ScenePlayer {
         return;
       }
       case "hideConsole":
+      case "passthrough":
+        // the app's: it knows the room's passthrough
         return;
     }
   }

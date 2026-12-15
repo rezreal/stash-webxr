@@ -27,6 +27,8 @@ export type PlayerCmd =
   | { cmd: "volumeBar" }
   | { cmd: "mute" }
   | { cmd: "projection" }
+  /** this scene with or without passthrough (kept with the scene) */
+  | { cmd: "passthrough" }
   | { cmd: "hideConsole" };
 
 export type Action =
@@ -54,6 +56,8 @@ export type Action =
   /** the hand test view: forget its counts and events */
   | { type: "clearHandLog" }
   | { type: "player"; cmd: PlayerCmd }
+  /** the room: the hall (VR) or your own room (passthrough) */
+  | { type: "passthrough" }
   /** leave the player for the scene's details */
   | { type: "stopPlayer" };
 

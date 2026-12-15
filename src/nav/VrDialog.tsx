@@ -64,7 +64,7 @@ export function VrDialog({ settings, onClose }: { settings: WebXRSettings; onClo
   const busy = vrActive();
   const enter = (mode: "immersive-vr" | "immersive-ar") => {
     setError(null);
-    enterVR(settings, probe?.rows ?? [], mode)
+    enterVR(settings, probe?.rows ?? [], mode, false, !!probe?.canEnterAR)
       .then(onClose)
       .catch((err) => setError(err instanceof Error ? err.message : String(err)));
   };
@@ -121,7 +121,12 @@ export function VrDialog({ settings, onClose }: { settings: WebXRSettings; onClo
           <li>Point with the controller ray or your hand; trigger or pinch clicks.</li>
           <li>Grip (squeeze) goes back. Thumbstick up / down turns pages.</li>
           <li>Re-centre turns the room to where you are looking.</li>
-          {probe?.canEnterAR && <li>Enter AR shows the shelves and console in your own room (passthrough), a little closer.</li>}
+          {probe?.canEnterAR && (
+            <li>
+              Enter AR shows the shelves and console in your own room (passthrough), a little closer. Passthrough on
+              the console switches between the hall and your room at any time, also while a scene plays.
+            </li>
+          )}
           <li>
             Play plays the scene right there: on a screen, or around you for 180° / 360° (View on the console
             switches). Grip hides the console while it plays.

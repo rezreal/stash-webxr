@@ -37,8 +37,18 @@ const cmds = (ws: Widget[]) => acts(ws).flatMap((w) => (w.action.type === "playe
 const button = (ws: Widget[], label: string) => ws.find((w) => w.kind === "button" && w.label === label);
 
 describe("player console layout", () => {
+  it("a Passthrough switch only where the session can show passthrough, lit while on", () => {
+    const btn = (p: boolean | null | undefined) => playerLayout(view({ markers, passthrough: p })).find((w) => w.kind === "button" && w.label === "Passthrough");
+    assert.equal(btn(undefined), undefined);
+    assert.equal(btn(null), undefined);
+    const on = btn(true)!;
+    assert.deepEqual((on as { action: Action }).action, { type: "player", cmd: { cmd: "passthrough" } });
+    assert.equal((on as { active?: boolean }).active, true);
+    assert.equal((btn(false) as { active?: boolean }).active, false);
+  });
+
   it("has every control, on the canvas, none overlapping", () => {
-    const ws = playerLayout(view({ markers }));
+    const ws = playerLayout(view({ markers, passthrough: false }));
     for (const w of ws) assert.ok(inside(w.rect), `${w.kind} ${JSON.stringify(w.rect)} off the canvas`);
     const a = acts(ws);
     for (let i = 0; i < a.length; i++) for (let j = i + 1; j < a.length; j++) assert.ok(!overlap(a[i]!.rect, a[j]!.rect), `${JSON.stringify(a[i]!.action)} overlaps ${JSON.stringify(a[j]!.action)}`);

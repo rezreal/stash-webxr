@@ -13,6 +13,13 @@ describe("a scene's VR view, kept in its custom fields", () => {
     assert.equal(readSceneView(null), null);
   });
 
+  it("keeps a scene's passthrough choice beside its projection", () => {
+    assert.deepEqual(readSceneView({ [VIEW_FIELD]: '{"projection":"180-sbs","passthrough":true}' }), { projection: "180-sbs", passthrough: true });
+    assert.deepEqual(readSceneView({ [VIEW_FIELD]: '{"passthrough":false}' }), { passthrough: false });
+    assert.equal(readSceneView({ [VIEW_FIELD]: '{"passthrough":"yes"}' }), null);
+    assert.equal(writeSceneView({ passthrough: false }), '{"passthrough":false}');
+  });
+
   it("writes JSON, or null (remove the field) when nothing is left", () => {
     assert.equal(writeSceneView({ projection: "flat-sbs" }), '{"projection":"flat-sbs"}');
     assert.equal(writeSceneView({}), null);

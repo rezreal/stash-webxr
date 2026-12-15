@@ -125,12 +125,15 @@ describe("hand test view", () => {
       tags: { status: "idle" as const },
       performers: { status: "idle" as const },
     };
-    const side = layout(st, { perPage: 12, infoRows: [] }).filter((w) => w.kind === "button" && w.rect.x < 372);
-    for (let i = 0; i < side.length; i++)
-      for (let j = i + 1; j < side.length; j++) {
-        const a = side[i]!.rect, b = side[j]!.rect;
-        assert.ok(a.y + a.h <= b.y || b.y + b.h <= a.y, `${JSON.stringify(a)} / ${JSON.stringify(b)}`);
-      }
-    assert.ok(side.every((w) => w.rect.y + w.rect.h <= CANVAS_H));
+    for (const passthrough of [null, true]) {
+      const side = layout(st, { perPage: 12, infoRows: [], passthrough }).filter((w) => w.kind === "button" && w.rect.x < 372);
+      for (let i = 0; i < side.length; i++)
+        for (let j = i + 1; j < side.length; j++) {
+          const a = side[i]!.rect, b = side[j]!.rect;
+          assert.ok(a.y + a.h <= b.y || b.y + b.h <= a.y, `${JSON.stringify(a)} / ${JSON.stringify(b)}`);
+        }
+      assert.ok(side.every((w) => w.rect.y + w.rect.h <= CANVAS_H));
+      assert.equal(side.some((w) => w.kind === "button" && w.label === "Passthrough"), passthrough !== null);
+    }
   });
 });

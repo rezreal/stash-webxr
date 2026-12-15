@@ -10,6 +10,8 @@ export const VIEW_FIELD = "webxr_view";
 
 export interface SceneView {
   projection?: Projection;
+  /** played with passthrough (AR) or without; absent: as the room is */
+  passthrough?: boolean;
 }
 
 /** the view stored in a scene's custom fields; null when none (or unreadable) */
@@ -27,6 +29,7 @@ export function readSceneView(customFields: Readonly<Record<string, unknown>> | 
   const r = o as Record<string, unknown>;
   const v: SceneView = {};
   if (typeof r.projection === "string" && (PROJECTIONS as string[]).includes(r.projection)) v.projection = r.projection as Projection;
+  if (typeof r.passthrough === "boolean") v.passthrough = r.passthrough;
   return Object.keys(v).length ? v : null;
 }
 
@@ -34,6 +37,7 @@ export function readSceneView(customFields: Readonly<Record<string, unknown>> | 
 export function writeSceneView(v: SceneView): string | null {
   const out: SceneView = {};
   if (v.projection) out.projection = v.projection;
+  if (typeof v.passthrough === "boolean") out.passthrough = v.passthrough;
   return Object.keys(out).length ? JSON.stringify(out) : null;
 }
 

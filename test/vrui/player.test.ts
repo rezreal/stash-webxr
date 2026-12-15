@@ -55,13 +55,29 @@ describe("player console layout", () => {
     assert.deepEqual((b as { action: Action }).action, { type: "player", cmd: { cmd: "lens" } });
   });
 
+  it("Cut-out where passthrough can show; Tune key swaps the markers for the chroma panel", () => {
+    const labels = (p: Partial<PlayerView>) => playerLayout(view({ markers, ...p })).filter((w) => w.kind === "button").map((w) => (w as { label: string }).label);
+    assert.ok(!labels({ passthrough: null }).some((l) => l.startsWith("Cut-out")));
+    assert.ok(labels({ passthrough: true, key: "alpha" }).includes("Cut-out: Alpha mask"));
+    assert.ok(!labels({ passthrough: true, key: "alpha" }).includes("Tune key"));
+    assert.ok(labels({ passthrough: true, key: "chroma" }).includes("Tune key"));
+    const tuned = playerLayout(view({ markers, passthrough: true, key: "chroma", tuning: true, chroma: { color: "#0047bb", similarity: 0.3, smoothness: 0.1, spill: 0.1 } }));
+    const sliders = tuned.filter((w) => w.kind === "slider" && w.action.type === "player" && w.action.cmd.cmd === "chroma");
+    assert.equal(sliders.length, 3);
+    assert.ok(tuned.some((w) => w.kind === "button" && w.label === "Screen: Blue"));
+    assert.ok(!tuned.some((w) => w.kind === "button" && w.action.type === "player" && w.action.cmd.cmd === "seek"), "no markers while tuning");
+    for (const w of tuned) assert.ok(inside(w.rect));
+    const a = acts(tuned);
+    for (let i = 0; i < a.length; i++) for (let j = i + 1; j < a.length; j++) assert.ok(!overlap(a[i]!.rect, a[j]!.rect), `${JSON.stringify(a[i]!.action)} overlaps ${JSON.stringify(a[j]!.action)}`);
+  });
+
   it("has every control, on the canvas, none overlapping", () => {
-    const ws = playerLayout(view({ markers, passthrough: false, projection: "fisheye-sbs", fov: 190 }));
+    const ws = playerLayout(view({ markers, passthrough: false, projection: "fisheye-sbs", fov: 190, key: "chroma" }));
     for (const w of ws) assert.ok(inside(w.rect), `${w.kind} ${JSON.stringify(w.rect)} off the canvas`);
     const a = acts(ws);
     for (let i = 0; i < a.length; i++) for (let j = i + 1; j < a.length; j++) assert.ok(!overlap(a[i]!.rect, a[j]!.rect), `${JSON.stringify(a[i]!.action)} overlaps ${JSON.stringify(a[j]!.action)}`);
     const kinds = new Set(cmds(ws).map((c) => c.cmd));
-    for (const k of ["toggle", "skip", "seekBar", "seek", "volumeBar", "mute", "projection", "hideConsole", "passthrough", "lens"] as const) assert.ok(kinds.has(k), `no ${k}`);
+    for (const k of ["toggle", "skip", "seekBar", "seek", "volumeBar", "mute", "projection", "hideConsole", "passthrough", "lens", "key", "tuneKey"] as const) assert.ok(kinds.has(k), `no ${k}`);
     assert.ok(a.some((w) => w.action.type === "stopPlayer"), "Back to the library");
     assert.ok(a.some((w) => w.action.type === "exit"));
     assert.deepEqual(cmds(ws).filter((c) => c.cmd === "skip").map((c) => (c as { delta: number }).delta), [-10, 10]);

@@ -5,6 +5,7 @@
 // fields are left alone (a partial update). Pure, apart from the writer's
 // timer.
 import { PROJECTIONS, type Projection } from "./projection.ts";
+import { KEY_MODES, type ChromaSettings, type KeyMode } from "./keying.ts";
 
 export const VIEW_FIELD = "webxr_view";
 
@@ -14,6 +15,21 @@ export interface SceneView {
   fov?: number;
   /** played with passthrough (AR) or without; absent: as the room is */
   passthrough?: boolean;
+  /** what is cut out while passthrough shows; absent: guessed ("_alpha" fisheye files) */
+  key?: KeyMode;
+  /** the chroma key's settings */
+  chroma?: ChromaSettings;
+}
+
+function readChroma(o: unknown): ChromaSettings | null {
+  if (!o || typeof o !== "object") return null;
+  const r = o as Record<string, unknown>;
+  const num = (v: unknown, max: number) => (typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= max ? v : null);
+  const color = typeof r.color === "string" && /^#[0-9a-f]{6}$/i.test(r.color) ? r.color.toLowerCase() : null;
+  const similarity = num(r.similarity, 1);
+  const smoothness = num(r.smoothness, 1);
+  const spill = num(r.spill, 1);
+  return color && similarity !== null && smoothness !== null && spill !== null ? { color, similarity, smoothness, spill } : null;
 }
 
 /** the view stored in a scene's custom fields; null when none (or unreadable) */
@@ -33,6 +49,9 @@ export function readSceneView(customFields: Readonly<Record<string, unknown>> | 
   if (typeof r.projection === "string" && (PROJECTIONS as string[]).includes(r.projection)) v.projection = r.projection as Projection;
   if (typeof r.passthrough === "boolean") v.passthrough = r.passthrough;
   if (typeof r.fov === "number" && Number.isFinite(r.fov) && r.fov >= 90 && r.fov <= 360) v.fov = r.fov;
+  if (typeof r.key === "string" && (KEY_MODES as string[]).includes(r.key)) v.key = r.key as KeyMode;
+  const chroma = readChroma(r.chroma);
+  if (chroma) v.chroma = chroma;
   return Object.keys(v).length ? v : null;
 }
 
@@ -42,6 +61,8 @@ export function writeSceneView(v: SceneView): string | null {
   if (v.projection) out.projection = v.projection;
   if (typeof v.passthrough === "boolean") out.passthrough = v.passthrough;
   if (typeof v.fov === "number") out.fov = v.fov;
+  if (v.key) out.key = v.key;
+  if (v.chroma) out.chroma = { ...v.chroma };
   return Object.keys(out).length ? JSON.stringify(out) : null;
 }
 

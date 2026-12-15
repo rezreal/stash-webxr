@@ -3,6 +3,7 @@
 // projection (View) toggle, and the markers as buttons. Same sidebar frame
 // as the library views, its own buttons. Pure, like layout.ts.
 import { PROJECTION_LABELS, isFisheye, type Projection } from "../play/projection.ts";
+import { KEY_LABELS, chromaToBar, keyColorLabel, type ChromaSettings, type KeyMode } from "../play/keying.ts";
 import { formatDuration, type Marker } from "../stash/scenes.ts";
 import { CANVAS_H, type Rect, type Widget } from "./widgets.ts";
 
@@ -26,6 +27,11 @@ export interface PlayerView {
   auto: boolean;
   /** a fisheye's lens, degrees (shown with fisheye projections) */
   fov?: number;
+  /** what is cut out while passthrough shows (shown where passthrough can) */
+  key?: KeyMode;
+  chroma?: ChromaSettings;
+  /** the chroma key's settings show in place of the markers */
+  tuning?: boolean;
   /** passthrough while this scene plays; null: the session cannot show it */
   passthrough?: boolean | null;
   /** the element's playback rate when it is not 1 (another plugin may slow the video down); shown next to the state */
@@ -51,6 +57,23 @@ export function statusText(p: PlayerView): string {
   return `${time} · ${state}${rate}`;
 }
 
+export const CHROMA_FIELDS = ["similarity", "smoothness", "spill"] as const;
+const CHROMA_NAMES: Record<(typeof CHROMA_FIELDS)[number], string> = { similarity: "Similarity", smoothness: "Smoothness", spill: "Spill" };
+
+/** the chroma key's color and its three sliders, where the markers are */
+function chromaPanel(c: ChromaSettings | undefined): Widget[] {
+  const out: Widget[] = [];
+  out.push({ kind: "text", rect: r(X0, 606, 700, 50), text: "Chroma key (passthrough on to see it)", size: 32, bold: true });
+  out.push({ kind: "button", rect: r(X1 - 420, 596, 420, 70), label: `Screen: ${c ? keyColorLabel(c.color) : "Green"}`, action: { type: "player", cmd: { cmd: "keyColor" } } });
+  CHROMA_FIELDS.forEach((f, i) => {
+    const y = 700 + i * 120;
+    const v = c?.[f] ?? 0;
+    out.push({ kind: "text", rect: r(X0, y + 14, 300, 50), text: `${CHROMA_NAMES[f]} ${v.toFixed(2)}`, size: 30 });
+    out.push({ kind: "slider", rect: r(X0 + 320, y, CW - 320, 80), value: chromaToBar(f, v), action: { type: "player", cmd: { cmd: "chroma", field: f } } });
+  });
+  return out;
+}
+
 export function playerLayout(p: PlayerView): Widget[] {
   const out: Widget[] = [];
   const h = 76;
@@ -58,6 +81,12 @@ export function playerLayout(p: PlayerView): Widget[] {
   out.push({ kind: "button", rect: r(PAD, 32 + h + 14, SIDE_W, h), label: "Hide console", action: { type: "player", cmd: { cmd: "hideConsole" } } });
   if (typeof p.passthrough === "boolean")
     out.push({ kind: "button", rect: r(PAD, 32 + 2 * (h + 14), SIDE_W, h), label: "Passthrough", action: { type: "player", cmd: { cmd: "passthrough" } }, active: p.passthrough });
+  if (typeof p.passthrough === "boolean") {
+    const key = p.key ?? "none";
+    out.push({ kind: "button", rect: r(PAD, 32 + 4 * (h + 14), SIDE_W, h), label: `Cut-out: ${KEY_LABELS[key]}`, action: { type: "player", cmd: { cmd: "key" } }, active: key !== "none" && p.passthrough });
+    if (key === "chroma")
+      out.push({ kind: "button", rect: r(PAD, 32 + 5 * (h + 14), SIDE_W, h), label: "Tune key", action: { type: "player", cmd: { cmd: "tuneKey" } }, active: !!p.tuning });
+  }
   if (isFisheye(p.projection))
     out.push({ kind: "button", rect: r(PAD, 32 + 3 * (h + 14), SIDE_W, h), label: `Lens: ${Math.round(p.fov ?? 190)}°`, action: { type: "player", cmd: { cmd: "lens" } } });
   out.push({ kind: "button", rect: r(PAD, CANVAS_H - 32 - 2 * h - 14, SIDE_W, h), label: "Re-centre", action: { type: "recenter" } });
@@ -92,7 +121,8 @@ export function playerLayout(p: PlayerView): Widget[] {
   const note = p.error ?? (p.soundBlocked ? "The browser started the scene without sound: press Unmute." : "");
   if (note) out.push({ kind: "text", rect: r(X0, 540, CW, 50), text: note, size: 30, tone: p.error ? "error" : "accent" });
 
-  if (p.markers.length) {
+  if (p.tuning && p.key === "chroma") out.push(...chromaPanel(p.chroma));
+  else if (p.markers.length) {
     const extra = p.markers.length - MAX_PLAYER_MARKERS;
     out.push({ kind: "text", rect: r(X0, 606, CW, 50), text: `Markers${extra > 0 ? ` (first ${MAX_PLAYER_MARKERS} of ${p.markers.length})` : ""}`, size: 32, bold: true });
     const cols = 3;

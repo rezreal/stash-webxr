@@ -108,6 +108,8 @@ hidden then). The console shows the controls:
 | **View** | cycles Flat 2D, Flat 3D (SBS), 180° 3D (SBS), Fisheye 3D (SBS), 180° 2D, 360° 2D, 360° 3D (top/bottom); "auto" marks the guess, any other choice is kept with the scene in stash (its `webxr_view` custom field), so every headset shows it that way |
 | **Lens** | (fisheye only) 180°, 190°, 200° or 220°: the fisheye lens's field of view. Guessed from the file name (`_FISHEYE` 180°, `_FISHEYE190` / `_RF52` 190°, `_MKX200` 200°, `_MKX220` / `_VRCA220` 220°, else 190°) and kept with the scene when changed |
 | **Passthrough** | (AR-capable sessions only) this scene in your room or in the hall; kept with the scene like View, so it plays that way next time. Until changed, a scene follows the room's switch |
+| **Cut-out** | (AR-capable sessions only) Off, **Alpha mask** or **Chroma key**: what of a passthrough video is cut out so your room shows through, while passthrough is on. Kept with the scene. Fisheye files with `_alpha` in the name (or an `alpha` tag) are guessed as alpha masks and play with passthrough on until you choose otherwise |
+| **Tune key** | (chroma key) the screen's color (green, deep green, blue) and sliders for similarity, smoothness and spill, in place of the markers; kept with the scene |
 | **Hide console** | or grip (squeeze); any click or grip brings it back (a click on another plugin's HUD stays that HUD's) |
 
 If the browser refuses sound without a click, the scene starts muted and
@@ -214,6 +216,23 @@ Decisions, and why:
   seeking in a transcode may not work. No XR media layers (`layers` is not
   requested): a plain texture is simpler and works with the console's
   pointer rays.
+- **Passthrough videos.** VR studios deliver them two ways, and neither
+  has a real alpha channel (an ordinary opaque MP4):
+  - *alpha packed* (DeoVR, HereSphere, SLR; `_alpha` in the name, fisheye
+    only): each eye's matte, red on black, is its fisheye picture at 40 %
+    (0.2 of the frame's width, 0.4 of its height), painted into the empty
+    corners around the circles: the left eye's centred on the middle of the
+    top edge, the right eye's on the frame's corner, both wrapping around
+    the edges. A shader on the picture reads it there (sRGB red,
+    smoothstep 0.08..0.92) and drops what lies outside the lens's circle.
+    The layout is the one two independent open-source implementations (a
+    packer and a player) agree on; DeoVR only shows it as a diagram.
+  - *chroma key* (green or blue screen): the key color is removed by its
+    distance in CbCr, so brightness does not matter, with a soft edge and
+    spill suppression (the screen's tint desaturated at the edges).
+  Either only cuts while passthrough shows; in the hall the video stays
+  whole. Not handled: SLR's newer two-layer masks (a second layer in blue)
+  and their "AI passthrough", whose delivery is undocumented.
 - **Saving progress like stash's player.** Every 10 s of playing, and on
   pause and stop, `sceneSaveActivity` gets the resume time and the time
   played since the last save; once the played share reaches stash's
@@ -470,6 +489,10 @@ rendering the room and console with an ordinary camera). Not yet confirmed on th
   of them the Pico grants (the readout will tell),
 - controller rays, hand-tracking pinch as `select`, squeeze, thumbstick axes
   at `axes[2]/[3]` (xr-standard mapping), haptic pulses on hover,
+- alpha-packed and chroma-keyed passthrough against real studio files on
+  the Pico (checked here only with synthetic frames built to the layout),
+  and the default chroma values (similarity 0.22, smoothness 0.08, spill
+  0.12),
 - fisheye scenes against real files: the equidistant lens model (what
   ffmpeg's v360 and the open-source players assume; DeoVR and HereSphere
   correct MKX200 further, with a curve nobody publishes). The media-layer

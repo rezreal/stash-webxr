@@ -417,6 +417,7 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
     shelves.group.scale.setScalar(k);
     focusGroup.scale.setScalar(k);
     p?.group.scale.setScalar(k);
+    p?.setSeeThrough(pt);
     panel.visible = panel.visible && !focus;
     stand.visible = panel.visible;
   };

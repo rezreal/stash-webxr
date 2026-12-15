@@ -36,6 +36,7 @@ import {
 import { frameRect } from "../play/focus.ts";
 import { pickTranscode } from "../play/transcode.ts";
 import { SceneViewWriter, VIEW_FIELD, type SceneView } from "../play/sceneView.ts";
+import { DEFAULT_CHROMA, KEY_FRAGMENT, KEY_VERTEX, activeKey, chromaFromBar, guessKey, hexRgb, nextKeyColor, nextKeyMode, type ChromaSettings, type KeyMode } from "../play/keying.ts";
 import type { Rect } from "../contract.ts";
 import { ProgressTracker, type PlayerPrefs, type PlaybackSample } from "../play/progress.ts";
 import type { SceneDetail, SceneSource } from "../stash/scenes.ts";
@@ -172,6 +173,11 @@ export class ScenePlayer {
   private builtFor = "";
   private auto: boolean;
   private fovGuess = 190;
+  private keyGuess: KeyMode = "none";
+  /** passthrough shows now (the app says): only then is anything cut out */
+  private seeThrough = false;
+  private tuning = false;
+  private keyMaterial: THREE.ShaderMaterial | null = null;
   /** the scene's stored view, as changed in this session */
   private sceneView: SceneView;
   private readonly writer: SceneViewWriter;
@@ -192,6 +198,7 @@ export class ScenePlayer {
     }
     this.projection = this.sceneView.projection ?? this.guess;
     this.fovGuess = guessFov({ names: [...s.fileNames, s.title], tags: s.tags.map((t) => t.name) });
+    this.keyGuess = guessKey({ names: [...s.fileNames, s.title], tags: s.tags.map((t) => t.name) }, this.projection);
     this.auto = !this.sceneView.projection;
     this.tracker = new ProgressTracker(s.id, o.source, o.prefs, this.log);
     this.volume = readVolume(o.storage);
@@ -304,7 +311,47 @@ export class ScenePlayer {
   /** the media-layer fallback: a hole where the screen is (true) or the video texture (false) */
   setPunch(on: boolean): void {
     this.punch = on;
-    setPictureMaterial(this.group, on ? PUNCH_MATERIAL : this.material);
+    this.applyMaterial();
+  }
+
+  /** the cut-out in use: the scene's choice, else the guess (alpha-packed fisheye files) */
+  keyMode(): KeyMode {
+    return this.sceneView.key ?? this.keyGuess;
+  }
+
+  chroma(): ChromaSettings {
+    return this.sceneView.chroma ?? DEFAULT_CHROMA;
+  }
+
+  /** whether passthrough shows now (the app's stageRoom): cut-outs only apply then */
+  setSeeThrough(on: boolean): void {
+    if (on === this.seeThrough) return;
+    this.seeThrough = on;
+    this.applyMaterial();
+    this.o.onChange();
+  }
+
+  /** the picture's material: the media layer's hole, the keying shader, or the plain video */
+  private applyMaterial(): void {
+    if (this.punch) return setPictureMaterial(this.group, PUNCH_MATERIAL);
+    const mode = activeKey(this.keyMode(), this.projection, this.seeThrough);
+    if (mode === "none") return setPictureMaterial(this.group, this.material);
+    const c = this.chroma();
+    this.keyMaterial ??= new THREE.ShaderMaterial({
+      uniforms: { map: { value: this.texture }, mode: { value: 0 }, keyColor: { value: new THREE.Vector3() }, similarity: { value: 0 }, smoothness: { value: 0 }, spill: { value: 0 } },
+      vertexShader: KEY_VERTEX,
+      fragmentShader: KEY_FRAGMENT,
+      transparent: true,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    const u = this.keyMaterial.uniforms;
+    u.mode!.value = mode === "alpha" ? 1 : 2;
+    (u.keyColor!.value as THREE.Vector3).set(...hexRgb(c.color));
+    u.similarity!.value = c.similarity;
+    u.smoothness!.value = c.smoothness;
+    u.spill!.value = c.spill;
+    setPictureMaterial(this.group, this.keyMaterial);
   }
   private punch = false;
 
@@ -316,8 +363,10 @@ export class ScenePlayer {
     const key = `${this.projection}:${w}x${h}:${this.fov()}`;
     if (key === this.builtFor) return;
     this.builtFor = key;
+    // the meshes go back to the plain material first: building frees every other one
+    setPictureMaterial(this.group, this.material);
     this.hitProxy = buildProjection(this.group, this.material, this.projection, w, h, this.fov());
-    if (this.punch) setPictureMaterial(this.group, PUNCH_MATERIAL);
+    this.applyMaterial();
   }
 
   private clearMeshes(): void {
@@ -339,9 +388,13 @@ export class ScenePlayer {
     return this.sceneView.fov ?? this.fovGuess;
   }
 
-  /** passthrough while this scene plays, as kept with the scene; null: as the room is */
+  /**
+   * passthrough while this scene plays, as kept with the scene; an
+   * alpha-packed file without a choice plays in the room; null: as the room is
+   */
   passthrough(): boolean | null {
-    return this.sceneView.passthrough ?? null;
+    if (this.sceneView.passthrough !== undefined) return this.sceneView.passthrough;
+    return activeKey(this.keyMode(), this.projection, true) === "alpha" ? true : null;
   }
 
   /** keeps this scene's passthrough choice with the scene */
@@ -379,6 +432,9 @@ export class ScenePlayer {
       projection: this.projection,
       auto: this.auto,
       fov: this.fov(),
+      key: this.keyMode(),
+      chroma: this.chroma(),
+      tuning: this.tuning,
       ...(Math.abs((v.playbackRate || 1) - 1) > 0.001 ? { rate: v.playbackRate } : {}),
     };
   }
@@ -436,6 +492,7 @@ export class ScenePlayer {
         return;
       case "projection": {
         this.projection = nextProjection(this.projection);
+        this.keyGuess = guessKey({ names: [...this.scene.fileNames, this.scene.title], tags: this.scene.tags.map((t) => t.name) }, this.projection);
         // the guess itself is not stored, so a better guess later still wins
         this.storeView({ projection: this.projection === this.guess ? undefined : this.projection });
         this.auto = this.projection === this.guess;
@@ -443,6 +500,29 @@ export class ScenePlayer {
         this.o.onChange();
         return;
       }
+      case "key": {
+        const key = nextKeyMode(this.keyMode());
+        this.storeView({ key });
+        if (key !== "chroma") this.tuning = false;
+        this.applyMaterial();
+        this.o.onChange();
+        return;
+      }
+      case "tuneKey":
+        this.tuning = !this.tuning;
+        this.o.onChange();
+        return;
+      case "keyColor":
+        this.storeView({ chroma: { ...this.chroma(), color: nextKeyColor(this.chroma().color) } });
+        this.applyMaterial();
+        this.o.onChange();
+        return;
+      case "chroma":
+        if (value === undefined) return;
+        this.storeView({ chroma: { ...this.chroma(), [c.field]: chromaFromBar(c.field, value) } });
+        this.applyMaterial();
+        this.o.onChange();
+        return;
       case "lens": {
         const fov = nextFov(this.fov());
         this.storeView({ fov: fov === this.fovGuess ? undefined : fov });
@@ -492,6 +572,7 @@ export class ScenePlayer {
     this.clearMeshes();
     this.texture.dispose();
     this.material.dispose();
+    this.keyMaterial?.dispose();
     await Promise.all([saved, viewSaved]);
   }
 }

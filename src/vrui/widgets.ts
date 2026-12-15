@@ -29,6 +29,13 @@ export type PlayerCmd =
   | { cmd: "projection" }
   /** a fisheye's lens: 180 / 190 / 200 / 220° */
   | { cmd: "lens" }
+  /** what is cut out in passthrough: off / alpha mask / chroma key */
+  | { cmd: "key" }
+  /** the chroma key's settings panel, in place of the markers */
+  | { cmd: "tuneKey" }
+  | { cmd: "keyColor" }
+  /** a chroma key slider: where its bar was hit */
+  | { cmd: "chroma"; field: "similarity" | "smoothness" | "spill" }
   /** this scene with or without passthrough (kept with the scene) */
   | { cmd: "passthrough" }
   | { cmd: "hideConsole" };

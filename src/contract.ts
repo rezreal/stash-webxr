@@ -30,6 +30,14 @@
 // that follows playback (a toy, a subtitle track, a stats plugin); the
 // plugin does not know who listens.
 //
+// Gaze (optional, feature detected): gaze() says where on the video picture
+// the viewer looks, polled once per frame (no events, no smoothing). x / y
+// are px in the picture (one eye's for side-by-side / top-bottom), always
+// inside it; looking beside it, they are the nearest edge point and
+// outsideDeg how far beside, as an angle so it reads the same on a flat
+// screen, 180°, fisheye and at any zoom (always 0 on 360°). It follows the
+// real projection and zoom, not screen()'s stand-in plane.
+//
 // Palette (optional, feature detected): palette() gives the colors the
 // console is drawn with in this session (stash's theme or the clinical
 // look), so a HUD can paint itself to match.
@@ -128,6 +136,22 @@ export interface StashXRPalette {
   error: string;
 }
 
+/**
+ * Where the viewer looks on the video picture. "head": the headset's
+ * forward direction (the viewer pose); "eyes": a real eye-tracking ray,
+ * reported only when the session gives one (none does today).
+ */
+export interface StashXRGaze {
+  /** px in the video picture (side-by-side / top-bottom: the left eye's, top-left (0,0)), clamped to it */
+  x: number;
+  y: number;
+  /** 0 on the picture; else the angle in degrees to its nearest edge point (x / y). Always 0 on 360° */
+  outsideDeg: number;
+  source: "head" | "eyes";
+  /** performance.now() of the pose it comes from */
+  at: number;
+}
+
 export type SessionListener = (session: XRSession | null) => void;
 export type FrameListener = (frame: XRFrame, refSpace: XRReferenceSpace) => void;
 
@@ -157,6 +181,8 @@ export interface StashXR {
   onPlayback?(cb: PlaybackListener): () => void;
   /** the session's colors (a fresh object per call); null outside a session */
   palette?(): StashXRPalette | null;
+  /** where the viewer looks on the video picture (a fresh object per call; poll per frame); null without a session or a video */
+  gaze?(): StashXRGaze | null;
 }
 
 /** a HUD as the app sees it */
@@ -193,6 +219,8 @@ export interface StashXRControl {
   setPlayback(p: StashXRPlayback | null): void;
   /** the colors palette() reports; set before setSession, cleared with the session */
   setPalette(p: StashXRPalette | null): void;
+  /** what gaze() reports, asked on each call; cleared with the session */
+  setGaze(get: (() => StashXRGaze | null) | null): void;
 }
 
 export const READY_EVENT = "stashxr:ready";
@@ -209,6 +237,7 @@ export function createStashXR(log: (...a: unknown[]) => void = console.error): S
   let session: XRSession | null = null;
   let refSpace: XRReferenceSpace | null = null;
   let screenGetter: (() => StashXRScreen | null) | null = null;
+  let gazeGetter: (() => StashXRGaze | null) | null = null;
   const sessionListeners = new Set<SessionListener>();
   const frameListeners = new Set<FrameListener>();
   let hooks: StashXRHooks | null = null;
@@ -328,6 +357,18 @@ export function createStashXR(log: (...a: unknown[]) => void = console.error): S
       };
     },
     palette: () => (session && palette ? { ...palette } : null),
+    gaze() {
+      if (!session || !gazeGetter) return null;
+      let g: StashXRGaze | null;
+      try {
+        g = gazeGetter();
+      } catch (err) {
+        log("[webxr] stashXR gaze failed", err);
+        return null;
+      }
+      if (!g || ![g.x, g.y, g.outsideDeg, g.at].every(Number.isFinite)) return null;
+      return { x: g.x, y: g.y, outsideDeg: g.outsideDeg, source: g.source === "eyes" ? "eyes" : "head", at: g.at };
+    },
     playback: () => copyPlayback(playback),
     onPlayback(cb) {
       const entry: PlaybackListener = (p) => cb(p);
@@ -348,6 +389,7 @@ export function createStashXR(log: (...a: unknown[]) => void = console.error): S
       refSpace = s ? r : null;
       if (!s) {
         screenGetter = null;
+        gazeGetter = null;
         palette = null;
       }
       if (changed) for (const l of [...sessionListeners]) safeCall(l, [s], "session", log);
@@ -371,6 +413,9 @@ export function createStashXR(log: (...a: unknown[]) => void = console.error): S
     setPlayback,
     setPalette(p) {
       palette = p ? { ...p } : null;
+    },
+    setGaze(get) {
+      gazeGetter = get;
     },
   };
 }

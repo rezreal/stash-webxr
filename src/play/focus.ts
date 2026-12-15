@@ -13,7 +13,7 @@ import { FLAT, eyeFrame, eyeUv, screenSpec, shapeOf, type Projection } from "./p
  * left / top eye straight ahead (its centre), the part the stand-in plane
  * spans. Its size is screen()'s viewport.
  */
-export function frameRect(p: Projection, w: number, h: number): Rect {
+export function frameRect(p: Projection, w: number, h: number, fov = 190): Rect {
   const W = w || 1920;
   const H = h || 1080;
   const uv = eyeUv(p, "left");
@@ -22,7 +22,7 @@ export function frameRect(p: Projection, w: number, h: number): Rect {
   // v runs up, the rect's y down
   const y0 = (1 - uv.v0 - uv.dv) * H;
   if (shapeOf(p) === "flat") return { x: Math.round(x0), y: Math.round(y0), width: Math.round(eye.width), height: Math.round(eye.height) };
-  const { viewport } = screenSpec(p, W, H);
+  const { viewport } = screenSpec(p, W, H, fov);
   return {
     x: Math.round(x0 + eye.width / 2 - viewport.width / 2),
     y: Math.round(y0 + eye.height / 2 - viewport.height / 2),

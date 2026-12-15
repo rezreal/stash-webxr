@@ -42,7 +42,7 @@ import { publicPalette } from "../theme/public.ts";
 import { Shelves, type CardHit } from "./shelves.ts";
 import { performerCard, sceneCard } from "../room/cards.ts";
 import { capacity } from "../room/shelfLayout.ts";
-import type { HudEntry, StashXRScreen } from "../contract.ts";
+import type { HudEntry, StashXRGaze, StashXRScreen } from "../contract.ts";
 import { FocusScreen } from "./focus.ts";
 import { VideoDebugPanel, elementFacts } from "./videoDebug.ts";
 import type { VideoProbe } from "../play/videoDebug.ts";
@@ -54,6 +54,7 @@ import { hudPlaces, hudPx, sideHudPlaces } from "../play/focus.ts";
 import { shelfLabel, type ListPage, type Loadable } from "../vrui/layout.ts";
 import { pageStep, zoomAxis, type StickState } from "./stick.ts";
 import { yawOf, type HeadPose } from "../play/spatialAudio.ts";
+import { gazeOnPicture } from "../play/gaze.ts";
 
 /** the thumbstick zoom's speed at full tilt */
 const ZOOM_M_PER_SEC = 2.5;
@@ -795,6 +796,8 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
   // --- loop ---------------------------------------------------------------
   const hovered = new Set<Widget>();
   let lastT = 0;
+  /** the frame time of lastPose (performance.now()'s clock), for gaze() */
+  let lastPoseAt = 0;
   let syncShelves = true;
   let lastSec = 0;
   const updateShelves = () => {
@@ -846,6 +849,27 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
     return { x: headPos.x, z: headPos.z, yaw: yawOf(headDir.x, headDir.z) };
   };
 
+  // gaze(): the head's forward ray, taken into the picture group's frame
+  // (zoom and AR scale included) and met with the real projection
+  const gazeO = new THREE.Vector3();
+  const gazeD = new THREE.Vector3();
+  const gazeQ = new THREE.Quaternion();
+  const gaze = (): StashXRGaze | null => {
+    if (!lastPose) return null;
+    const target = focusScreen ? { group: focusScreen.group, pic: focusScreen.gazePicture() } : player ? { group: player.group, pic: player.gazePicture() } : null;
+    if (!target?.pic) return null;
+    const { position: p, orientation: q } = lastPose.transform;
+    target.group.updateWorldMatrix(true, false);
+    gazeO.set(p.x, p.y, p.z);
+    target.group.worldToLocal(gazeO);
+    gazeQ.set(q.x, q.y, q.z, q.w);
+    gazeD.set(0, 0, -1).applyQuaternion(gazeQ);
+    target.group.getWorldQuaternion(gazeQ).invert();
+    gazeD.applyQuaternion(gazeQ);
+    // WebXR has no eye-gaze ray for sessions today: always the head's
+    return { ...gazeOnPicture(gazeO, gazeD, target.pic), source: "head", at: lastPoseAt };
+  };
+
   const frameStep = (t: number, frame?: XRFrame) => {
     if (!frame) return;
     // this frame's seconds, for the thumbstick zoom (capped: a stalled frame does not jump)
@@ -856,6 +880,7 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
     if (pose) {
       watchdog.posed();
       lastPose = pose;
+      lastPoseAt = t;
       if (!placedFromPose) {
         placedFromPose = true;
         recenter();
@@ -1029,6 +1054,7 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
   }
 
   control.setScreen(screen);
+  control.setGaze(gaze);
   control.setPalette(publicPalette(palette));
   control.setSession(session, refSpace);
   o.onFacts(facts);

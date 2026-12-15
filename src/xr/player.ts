@@ -20,6 +20,7 @@ import {
   flatSize,
   guessProjection,
   clampZoom,
+  zoomedSpec,
   clearOverride,
   fisheyeMesh,
   guessFov,
@@ -37,6 +38,7 @@ import {
 import { frameRect } from "../play/focus.ts";
 import { pickTranscode } from "../play/transcode.ts";
 import { SceneViewWriter, VIEW_FIELD, type SceneView } from "../play/sceneView.ts";
+import type { GazePicture } from "../play/gaze.ts";
 import { ORIGINAL_MIX, SpatialSound, channelMix, type HeadPose } from "../play/spatialAudio.ts";
 import { DEFAULT_CHROMA, KEY_FRAGMENT, KEY_VERTEX, activeKey, chromaFromBar, guessKey, hexRgb, nextKeyColor, nextKeyMode, type ChromaSettings, type KeyMode } from "../play/keying.ts";
 import type { Rect } from "../contract.ts";
@@ -477,9 +479,14 @@ export class ScenePlayer {
   screenLocal(): ReturnType<typeof screenSpec> & { frameRect: Rect } {
     const w = this.video.videoWidth || this.scene.width || 0;
     const h = this.video.videoHeight || this.scene.height || 0;
-    const spec = screenSpec(this.projection, w, h);
     // zoomed: the screen (or the sphere's stand-in plane ahead) moved towards the viewer
-    return { ...spec, centre: { y: spec.centre.y, z: spec.centre.z + this.zoom }, frameRect: frameRect(this.projection, w, h) };
+    const spec = zoomedSpec(this.projection, screenSpec(this.projection, w, h, this.fov()), this.zoom);
+    return { ...spec, frameRect: frameRect(this.projection, w, h, this.fov()) };
+  }
+
+  /** what gaze() measures against: the real projection; the ray comes in this.group's frame */
+  gazePicture(): GazePicture {
+    return { projection: this.projection, width: this.video.videoWidth || this.scene.width || 0, height: this.video.videoHeight || this.scene.height || 0, fov: this.fov() };
   }
 
   view(): PlayerView {

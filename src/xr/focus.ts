@@ -14,6 +14,7 @@
 import * as THREE from "three";
 import type { FocusVideoOptions, Rect } from "../contract.ts";
 import { frameRect } from "../play/focus.ts";
+import type { GazePicture } from "../play/gaze.ts";
 import { guessFov, guessProjection, loadOverride, screenSpec, shapeOf, type Projection, type StorageLike } from "../play/projection.ts";
 import type { SceneDetail, SceneSource } from "../stash/scenes.ts";
 import { DIRECT_MIN_SEEK_MS, MIRROR_MIN_RESTART_MS, directMirrorStep, mirrorStep, pickTranscode, transcodeUrl } from "../play/transcode.ts";
@@ -30,6 +31,7 @@ export class FocusScreen {
   private texture: THREE.VideoTexture | null = null;
   private detail: SceneDetail | null = null;
   private projection: Projection = "flat";
+  private fov = 190;
   private builtFor = "";
   private lastVideoTime = -1;
   private disposed = false;
@@ -224,6 +226,7 @@ export class FocusScreen {
     if (key !== this.builtFor) {
       this.builtFor = key;
       this.projection = p;
+      this.fov = fov;
       buildProjection(this.group, this.material, p, w, h, fov);
       if (this.punch) setPictureMaterial(this.group, PUNCH_MATERIAL);
     }
@@ -274,7 +277,14 @@ export class FocusScreen {
   /** what screen() reports, rig-local */
   screenLocal(): ReturnType<typeof screenSpec> & { frameRect: Rect } {
     const { w, h } = this.size();
-    return { ...screenSpec(this.projection, w, h), frameRect: frameRect(this.projection, w, h) };
+    return { ...screenSpec(this.projection, w, h, this.fov), frameRect: frameRect(this.projection, w, h, this.fov) };
+  }
+
+  /** what gaze() measures against while a video shows; the ray comes in this.group's frame */
+  gazePicture(): GazePicture | null {
+    if (!this.group.visible) return null;
+    const { w, h } = this.size();
+    return { projection: this.projection, width: w, height: h, fov: this.fov };
   }
 
   /** frees the GPU side; the page's video is not touched */

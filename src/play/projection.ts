@@ -204,6 +204,16 @@ export function zoomRange(p: Projection): [number, number] {
   return shapeOf(p) === "flat" ? [-6, FLAT.dist - 0.8] : [-6, SPHERE_R - 3];
 }
 
+/**
+ * screen()'s stand-in on a zoomed sphere: the plane moves with the sphere's
+ * front and shrinks with it, so it still spans ±45° seen from the eyes.
+ */
+export function zoomedSpec<S extends { centre: { y: number; z: number }; widthM: number; heightM: number }>(p: Projection, spec: S, zoom: number): S {
+  if (shapeOf(p) === "flat") return { ...spec, centre: { y: spec.centre.y, z: spec.centre.z + zoom } };
+  const k = (SPHERE_R - zoom) / SPHERE_R;
+  return { ...spec, centre: { y: spec.centre.y, z: spec.centre.z + zoom }, widthM: spec.widthM * k, heightM: spec.heightM * k };
+}
+
 export function clampZoom(p: Projection, z: number): number {
   const [a, b] = zoomRange(p);
   return Math.min(b, Math.max(a, Number.isFinite(z) ? z : 0));
@@ -248,19 +258,22 @@ export function flatSize(eyeAspect: number): { widthM: number; heightM: number }
  * edges a plane and an equirect picture disagree (tan vs angle), so gaze
  * points map exactly only along the centre lines.
  */
-export function screenSpec(p: Projection, w: number, h: number): { centre: { y: number; z: number }; widthM: number; heightM: number; viewport: { width: number; height: number } } {
+export function screenSpec(p: Projection, w: number, h: number, fov = 190): { centre: { y: number; z: number }; widthM: number; heightM: number; viewport: { width: number; height: number } } {
   const eye = eyeFrame(p, w || 1920, h || 1080);
   const shape = shapeOf(p);
   if (shape === "flat") {
     const { widthM, heightM } = flatSize(eye.width / eye.height);
     return { centre: { y: FLAT.lift, z: -FLAT.dist }, widthM, heightM, viewport: { width: Math.round(eye.width), height: Math.round(eye.height) } };
   }
-  const hFov = shape === "180" ? 180 : 360;
+  // a fisheye's lens spans fov across its circle (equidistant: 90° is 90/fov of it), an equirect's 180° / 360° x 180°
+  const fish = isFisheye(p) ? Math.min(Math.max(fov, 90), 360) : 0;
+  const hFov = fish || (shape === "180" ? 180 : 360);
+  const vFov = fish || 180;
   return {
     centre: { y: 0, z: -SPHERE_R },
     widthM: 2 * SPHERE_R,
     heightM: 2 * SPHERE_R,
-    viewport: { width: Math.round((eye.width * 90) / hFov), height: Math.round((eye.height * 90) / 180) },
+    viewport: { width: Math.round((eye.width * 90) / hFov), height: Math.round((eye.height * 90) / vFov) },
   };
 }
 

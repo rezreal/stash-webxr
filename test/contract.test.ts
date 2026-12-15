@@ -241,3 +241,41 @@ describe("palette", () => {
     assert.equal(c.api.palette?.(), null, "a new session sets its own");
   });
 });
+
+describe("gaze", () => {
+  const g = { x: 10, y: 20, outsideDeg: 0, source: "head" as const, at: 123 };
+  it("is null without a session, without a video, and after the session", () => {
+    const c = createStashXR(() => {});
+    assert.equal(c.api.gaze?.(), null);
+    c.setGaze(() => g);
+    assert.equal(c.api.gaze?.(), null, "no session yet");
+    c.setSession(session, ref);
+    assert.deepEqual(c.api.gaze?.(), g);
+    c.setGaze(() => null);
+    assert.equal(c.api.gaze?.(), null, "no video");
+    c.setGaze(() => g);
+    c.setSession(null, null);
+    assert.equal(c.api.gaze?.(), null);
+    c.setSession(session, ref);
+    assert.equal(c.api.gaze?.(), null, "a new session sets its own");
+  });
+
+  it("a copy per call; never a broken value; a throwing source is null", () => {
+    const errors: unknown[] = [];
+    const c = createStashXR((...a) => errors.push(a));
+    c.setSession(session, ref);
+    c.setGaze(() => g);
+    const got = c.api.gaze!()!;
+    got.x = 999;
+    assert.equal(c.api.gaze!()!.x, 10);
+    c.setGaze(() => ({ ...g, y: NaN }));
+    assert.equal(c.api.gaze?.(), null);
+    c.setGaze(() => ({ ...g, source: "nose" as unknown as "head" }));
+    assert.equal(c.api.gaze!()!.source, "head");
+    c.setGaze(() => {
+      throw new Error("boom");
+    });
+    assert.equal(c.api.gaze?.(), null);
+    assert.equal(errors.length, 1);
+  });
+});

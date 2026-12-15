@@ -378,6 +378,8 @@ window.stashXR = {
   palette?(): { source: "theme" | "clinical", dark: boolean, surface: string, surfaceAlt: string,
                 edge: string, text: string, muted: string, primary: string, onPrimary: string,
                 accent: string, error: string } | null,
+  // since 0.12.0 (optional): where the viewer looks on the video picture; poll per frame
+  gaze?(): { x: number, y: number, outsideDeg: number, source: "head" | "eyes", at: number } | null,
 };
 ```
 
@@ -409,7 +411,10 @@ window.stashXR = {
     which spans ±45° (7.2 m away, 14.4 m square in AR); `viewport` = the part of one eye's picture inside
     those 90° × 90° (a 5760 × 2880 180° SBS file: 1440 × 1440). Exact along
     the centre lines, increasingly off towards the plane's edges (tan vs
-    equirect angle).
+    equirect angle). A fisheye's crop is by its lens (90/fov of its
+    circle). Zoomed with the thumbstick, the plane moves with the sphere's
+    front and shrinks with it, so it still spans ±45° from the eyes. For
+    where the viewer looks on the picture itself, use `gaze()`.
   - Back to the library (or the session ending) switches back to the
     console. Hiding the console does not change `screen()`.
 - `frameRect` (on `content: "video"`, library playback and focus mode
@@ -496,6 +501,33 @@ does not know who listens.
   like on the console; a select on a HUD goes only to its `onSelect` (it does
   not bring a hidden console back, and the console's buttons under it are
   not pressed). They stay while the console is hidden.
+
+### Gaze: where on the video the viewer looks (since 0.12.0)
+
+`gaze()` answers, for the current pose, which pixel of the video picture
+the viewer looks at. One function to poll (from `onFrame`, say); no
+events, no smoothing. `null` outside a session and whenever no video
+shows (the library, a focus request without an element).
+
+- `x` / `y`: px in the **source picture**, top-left (0, 0); for
+  side-by-side / top-bottom files the **left eye's** picture (whose
+  top-left is the frame's). Always inside it: `0 ≤ x ≤ width`,
+  `0 ≤ y ≤ height` of that eye's picture.
+- `outsideDeg`: 0 while the gaze is on the picture. Looking beside it,
+  `x` / `y` are the edge point nearest in angle (as seen from the eyes)
+  and `outsideDeg` the angle to it, in degrees. An angle, so it reads the
+  same on a flat screen, a 180° or fisheye sphere and at any zoom. A 360°
+  picture has no edge: always 0.
+- `source`: `"head"`, the headset's forward direction from the viewer
+  pose. `"eyes"` is reserved for a real eye-tracking ray and is never
+  reported without one; WebXR sessions give none today.
+- `at`: `performance.now()` time of the pose it comes from (the XR
+  frame's time).
+- It follows the real projection, not `screen()`'s stand-in plane: the
+  flat screen, an equirect 180° / 360° sphere (u across the longitude, v
+  down from the zenith), a fisheye lens (equidistant, the Lens setting's
+  field of view), the thumbstick zoom and the AR scale. Library playback
+  and focus mode alike.
 
 ### Palette: looking like the console (since 0.8.0)
 

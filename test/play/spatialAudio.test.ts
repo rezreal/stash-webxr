@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { ORIGINAL, channelGains, earGains, type ChannelGains } from "../../src/play/spatialAudio.ts";
+import { BEHIND_HZ, OPEN_HZ, ORIGINAL, channelCutoffs, channelGains, cutoffHz, earGains, type ChannelGains } from "../../src/play/spatialAudio.ts";
 import { VIEW_FIELD, readSceneView, writeSceneView } from "../../src/play/sceneView.ts";
 import { playerLayout, type PlayerView } from "../../src/vrui/playerLayout.ts";
 
@@ -34,6 +34,36 @@ describe("spatial sound of a 180° scene", () => {
   it("a source straight ahead goes to both ears at equal power", () => {
     const [l, r] = earGains(0);
     assert.ok(Math.abs(l - r) < 1e-9 && Math.abs(l * l + r * r - 1) < 1e-9);
+  });
+});
+
+describe("from behind, a little duller", () => {
+  it("ahead and to the sides nothing is cut; straight behind from BEHIND_HZ", () => {
+    assert.equal(cutoffHz(0), OPEN_HZ);
+    assert.equal(cutoffHz(deg(-90)), OPEN_HZ);
+    assert.ok(Math.abs(cutoffHz(deg(180)) - BEHIND_HZ) < 1e-6);
+    assert.ok(Math.abs(cutoffHz(deg(-180)) - BEHIND_HZ) < 1e-6);
+    // a full turn and more is the same direction
+    assert.ok(Math.abs(cutoffHz(deg(540)) - BEHIND_HZ) < 1e-6);
+  });
+
+  it("falls steadily as a channel moves round behind you, and stays subtle", () => {
+    let last = OPEN_HZ;
+    for (let d = 90; d <= 180; d += 10) {
+      const f = cutoffHz(deg(d));
+      assert.ok(f <= last + 1e-9);
+      last = f;
+    }
+    assert.ok(BEHIND_HZ >= 5000, "a gentle cut, not a wall");
+  });
+
+  it("facing the scene nothing is cut; turned around both channels are", () => {
+    assert.deepEqual(channelCutoffs({ x: 0, z: 0, yaw: 0 }, null), [OPEN_HZ, OPEN_HZ]);
+    const [l, r] = channelCutoffs({ x: 0, z: 0, yaw: deg(180) }, null);
+    assert.ok(l < 10000 && r < 10000 && Math.abs(l - r) < 1e-6);
+    // turned 1.5 times round: the same as turned half round
+    const [l2] = channelCutoffs({ x: 0, z: 0, yaw: deg(540) }, null);
+    assert.ok(Math.abs(l2 - l) < 1e-6);
   });
 });
 

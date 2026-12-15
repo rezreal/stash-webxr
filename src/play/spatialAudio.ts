@@ -10,9 +10,17 @@
 //
 // Each channel is panned to your ears by its direction from where you face
 // (equal-power, scaled so that facing the front gives back the untouched
-// stereo track), a little quieter from behind. No HRTF: much VR audio is
-// binaural and already carries its own "ahead" cues; filtering it a second
-// time colours it. Pure; the Web Audio graph is SpatialSound below.
+// stereo track), a little quieter from behind and a little duller: past
+// your side a channel loses some treble, as the ear's own shape muffles
+// what comes from behind (the cue that tells behind from ahead). No HRTF:
+// much VR audio is binaural and already carries its own "ahead" cues;
+// filtering it a second time colours it. Ahead and to the sides nothing is
+// filtered. Pure; the Web Audio graph is SpatialSound below.
+
+/** a channel ahead or to the side: no treble cut (above hearing) */
+export const OPEN_HZ = 20000;
+/** straight behind: a gentle cut from here (subtle; a muffled 2 kHz would sound like a wall) */
+export const BEHIND_HZ = 7000;
 
 /** a sphere's channels sit this far left / right of the scene's centre */
 export const ANCHOR_DEG = 30;
@@ -64,6 +72,14 @@ export function earGains(az: number): [number, number] {
   return [Math.cos(a) * level, Math.sin(a) * level];
 }
 
+/** one source at azimuth az: its treble cut, OPEN_HZ ahead and to the sides down to BEHIND_HZ straight behind */
+export function cutoffHz(az: number): number {
+  const t = Math.max(0, (Math.abs(wrap(az)) - Math.PI / 2) / (Math.PI / 2));
+  // eased, and even in steps of the ear's (logarithmic) pitch
+  const e = t * t * (3 - 2 * t);
+  return OPEN_HZ * Math.pow(BEHIND_HZ / OPEN_HZ, e);
+}
+
 /** a sphere's anchors: directions at the front, ±ANCHOR_DEG */
 export function sphereAnchors(): [Anchor, Anchor] {
   return [
@@ -85,6 +101,23 @@ export interface FlatScreen {
  * distance counts); otherwise a sphere (directions only).
  */
 export function channelGains(head: HeadPose, flat: FlatScreen | null): ChannelGains {
+  return channelMix(head, flat).gains;
+}
+
+/** each channel's treble cut [left channel, right channel], Hz */
+export function channelCutoffs(head: HeadPose, flat: FlatScreen | null): [number, number] {
+  return channelMix(head, flat).cutoffs;
+}
+
+export interface ChannelMix {
+  gains: ChannelGains;
+  cutoffs: [number, number];
+}
+
+/** the untouched stereo track */
+export const ORIGINAL_MIX: ChannelMix = { gains: ORIGINAL, cutoffs: [OPEN_HZ, OPEN_HZ] };
+
+export function channelMix(head: HeadPose, flat: FlatScreen | null): ChannelMix {
   let anchors: [Anchor, Anchor];
   let pos = head;
   let level = 1;
@@ -100,14 +133,16 @@ export function channelGains(head: HeadPose, flat: FlatScreen | null): ChannelGa
     anchors = sphereAnchors();
     pos = { x: 0, z: 0, yaw: head.yaw };
   }
-  const [ll, lr] = earGains(azimuth(pos, anchors[0]));
-  const [rl, rr] = earGains(azimuth(pos, anchors[1]));
-  return { ll: ll * level, lr: lr * level, rl: rl * level, rr: rr * level };
+  const azL = azimuth(pos, anchors[0]);
+  const azR = azimuth(pos, anchors[1]);
+  const [ll, lr] = earGains(azL);
+  const [rl, rr] = earGains(azR);
+  return { gains: { ll: ll * level, lr: lr * level, rl: rl * level, rr: rr * level }, cutoffs: [cutoffHz(azL), cutoffHz(azR)] };
 }
 
 /**
  * The video's sound through Web Audio: source → (up/down-mixed to stereo) →
- * split → four gains → merged to the two ears. Once an element is routed
+ * split → a treble cut per channel → four gains → merged to the two ears. Once an element is routed
  * here it stays routed (Web Audio allows one source per element), so
  * "original" sound is these gains set to ORIGINAL. The element's own
  * volume and mute still apply.
@@ -116,6 +151,7 @@ export class SpatialSound {
   private readonly ctx: AudioContext;
   private readonly nodes: AudioNode[];
   private readonly g: Record<keyof ChannelGains, GainNode>;
+  private readonly cut: [BiquadFilterNode, BiquadFilterNode];
 
   constructor(ctx: AudioContext, video: HTMLMediaElement) {
     this.ctx = ctx;
@@ -133,24 +169,37 @@ export class SpatialSound {
       return n;
     };
     this.g = { ll: gain(1), lr: gain(0), rl: gain(0), rr: gain(1) };
+    const lowpass = () => {
+      const f = ctx.createBiquadFilter();
+      f.type = "lowpass";
+      f.frequency.value = OPEN_HZ;
+      // no resonance bump at the cut (Q in dB for a lowpass)
+      f.Q.value = -3;
+      return f;
+    };
+    this.cut = [lowpass(), lowpass()];
     source.connect(stereo);
     stereo.connect(split);
-    split.connect(this.g.ll, 0);
-    split.connect(this.g.lr, 0);
-    split.connect(this.g.rl, 1);
-    split.connect(this.g.rr, 1);
+    split.connect(this.cut[0], 0);
+    split.connect(this.cut[1], 1);
+    this.cut[0].connect(this.g.ll);
+    this.cut[0].connect(this.g.lr);
+    this.cut[1].connect(this.g.rl);
+    this.cut[1].connect(this.g.rr);
     this.g.ll.connect(merge, 0, 0);
     this.g.rl.connect(merge, 0, 0);
     this.g.lr.connect(merge, 0, 1);
     this.g.rr.connect(merge, 0, 1);
     merge.connect(ctx.destination);
-    this.nodes = [source, stereo, split, merge, ...Object.values(this.g)];
+    this.nodes = [source, stereo, split, merge, ...this.cut, ...Object.values(this.g)];
   }
 
   /** glides there over a few tens of ms (no clicks while you turn) */
-  set(gains: ChannelGains): void {
+  set(mix: ChannelMix): void {
     const t = this.ctx.currentTime;
-    for (const k of ["ll", "lr", "rl", "rr"] as const) this.g[k].gain.setTargetAtTime(gains[k], t, 0.03);
+    for (const k of ["ll", "lr", "rl", "rr"] as const) this.g[k].gain.setTargetAtTime(mix.gains[k], t, 0.03);
+    this.cut[0].frequency.setTargetAtTime(mix.cutoffs[0], t, 0.03);
+    this.cut[1].frequency.setTargetAtTime(mix.cutoffs[1], t, 0.03);
   }
 
   dispose(): void {

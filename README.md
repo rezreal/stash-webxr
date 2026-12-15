@@ -111,7 +111,7 @@ hidden then). The console shows the controls:
 | **Passthrough** | (AR-capable sessions only) this scene in your room or in the hall; kept with the scene like View, so it plays that way next time. Until changed, a scene follows the room's switch |
 | **Cut-out** | Off, **Alpha mask** or **Chroma key**: the background of a passthrough video is cut out, so the performers stand in the hall (VR) or in your room (passthrough on). Kept with the scene. Fisheye files with `_alpha` in the name (or an `alpha` tag) are guessed as alpha masks and play with passthrough on until you choose otherwise |
 | **Tune key** | (chroma key) the screen's color (green, deep green, blue) and sliders for similarity, smoothness and spill, in place of the markers; kept with the scene |
-| **Sound: Spatial / Original** | Spatial (the default): the sound stays with the scene. Turn away from a 180° scene and it comes from where the scene is, from behind when you face away; a flat screen's sound comes from the screen and gets quieter as you walk away from it. Original: the sound as recorded, turning with your head. Kept with the scene (only Original is stored) |
+| **Sound: Spatial / Original** | Spatial (the default): the sound stays with the scene. Turn away from a 180° scene and it comes from where the scene is, from behind when you face away (a little quieter and slightly muffled, the cue for "behind"); Re-centre moves it with the picture; a flat screen's sound comes from the screen and gets quieter as you walk away from it. Original: the sound as recorded, turning with your head. Kept with the scene (only Original is stored) |
 | **Zoom … · reset** | shows while the picture is zoomed (thumbstick up / down): back to its usual distance. A flat screen comes from 3.4 m to as close as 0.8 m or goes back to 9.4 m; a 180° / fisheye / 360° sphere's centre moves, so straight ahead comes from 12 m to as close as 3 m (or 18 m), and what is ahead grows. Kept with the scene |
 | **Hide console** | or grip (squeeze); any click or grip brings it back (a click on another plugin's HUD stays that HUD's) |
 
@@ -226,7 +226,13 @@ Decisions, and why:
   only: leaning in or zooming does not change them); a flat screen's at its
   edges, seen from where your head is, quieter beyond its usual distance.
   Facing the front gives back the untouched stereo track; behind you a
-  channel drops to half. Plain equal-power panning, no HRTF: much VR audio
+  channel drops to half and loses a little treble: past your side a gentle
+  lowpass (no resonance) per channel glides from 20 kHz down to 7 kHz
+  straight behind, as the ear's own shape muffles what comes from behind,
+  the cue that tells behind from ahead; ahead and to the sides nothing is
+  filtered. Directions are measured against the rig, so Re-centre moves the
+  sound with the picture, and any turn (past 180°, several times round)
+  counts only by where you face now. Plain equal-power panning, no HRTF: much VR audio
   is binaural and already carries its own "ahead" cues, a second filter
   would colour it. The audio context is made in the Enter VR click (the
   browser's rule for sound) and woken by a controller's select if held

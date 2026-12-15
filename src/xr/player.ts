@@ -37,7 +37,7 @@ import {
 import { frameRect } from "../play/focus.ts";
 import { pickTranscode } from "../play/transcode.ts";
 import { SceneViewWriter, VIEW_FIELD, type SceneView } from "../play/sceneView.ts";
-import { ORIGINAL, SpatialSound, channelGains, type HeadPose } from "../play/spatialAudio.ts";
+import { ORIGINAL_MIX, SpatialSound, channelMix, type HeadPose } from "../play/spatialAudio.ts";
 import { DEFAULT_CHROMA, KEY_FRAGMENT, KEY_VERTEX, activeKey, chromaFromBar, guessKey, hexRgb, nextKeyColor, nextKeyMode, type ChromaSettings, type KeyMode } from "../play/keying.ts";
 import type { Rect } from "../contract.ts";
 import { ProgressTracker, type PlayerPrefs, type PlaybackSample } from "../play/progress.ts";
@@ -437,7 +437,7 @@ export class ScenePlayer {
   /** every frame: the head in the rig's frame (m, unscaled); k: the AR scale */
   updateSound(head: HeadPose, k: number): void {
     if (!this.sound) return;
-    if (!this.spatial()) return this.sound.set(ORIGINAL);
+    if (!this.spatial()) return this.sound.set(ORIGINAL_MIX);
     const flat =
       shapeOf(this.projection) === "flat"
         ? (() => {
@@ -445,7 +445,7 @@ export class ScenePlayer {
             return { z: spec.centre.z * k, widthM: spec.widthM * k, refDist: FLAT.dist * k };
           })()
         : null;
-    this.sound.set(channelGains(head, flat));
+    this.sound.set(channelMix(head, flat));
   }
 
   /** a fisheye's lens: the scene's choice, else what its names say */

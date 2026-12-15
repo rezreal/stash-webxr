@@ -19,6 +19,7 @@ import {
   eyeUv,
   flatSize,
   guessProjection,
+  clampZoom,
   clearOverride,
   fisheyeMesh,
   guessFov,
@@ -173,6 +174,8 @@ export class ScenePlayer {
   private builtFor = "";
   private auto: boolean;
   private fovGuess = 190;
+  /** m towards the viewer (thumbstick), kept with the scene */
+  private zoom = 0;
   private keyGuess: KeyMode = "none";
   private tuning = false;
   private keyMaterial: THREE.ShaderMaterial | null = null;
@@ -195,6 +198,7 @@ export class ScenePlayer {
       clearOverride(o.storage, s.id);
     }
     this.projection = this.sceneView.projection ?? this.guess;
+    this.zoom = clampZoom(this.projection, this.sceneView.zoom ?? 0);
     this.fovGuess = guessFov({ names: [...s.fileNames, s.title], tags: s.tags.map((t) => t.name) });
     this.keyGuess = guessKey({ names: [...s.fileNames, s.title], tags: s.tags.map((t) => t.name) }, this.projection);
     this.auto = !this.sceneView.projection;
@@ -391,6 +395,19 @@ export class ScenePlayer {
     return this.projection;
   }
 
+  /** m towards the viewer: the app moves the group by this (times the AR scale) */
+  zoomM(): number {
+    return this.zoom;
+  }
+
+  /** the thumbstick: dm metres closer (negative: away); kept with the scene */
+  zoomBy(dm: number): void {
+    const before = Math.round(this.zoom * 10);
+    this.zoom = clampZoom(this.projection, this.zoom + dm);
+    this.storeView({ zoom: Math.abs(this.zoom) < 0.05 ? undefined : Math.round(this.zoom * 100) / 100 });
+    if (Math.round(this.zoom * 10) !== before) this.o.onChange();
+  }
+
   /** a fisheye's lens: the scene's choice, else what its names say */
   fov(): number {
     return this.sceneView.fov ?? this.fovGuess;
@@ -420,7 +437,9 @@ export class ScenePlayer {
   screenLocal(): ReturnType<typeof screenSpec> & { frameRect: Rect } {
     const w = this.video.videoWidth || this.scene.width || 0;
     const h = this.video.videoHeight || this.scene.height || 0;
-    return { ...screenSpec(this.projection, w, h), frameRect: frameRect(this.projection, w, h) };
+    const spec = screenSpec(this.projection, w, h);
+    // zoomed: the screen (or the sphere's stand-in plane ahead) moved towards the viewer
+    return { ...spec, centre: { y: spec.centre.y, z: spec.centre.z + this.zoom }, frameRect: frameRect(this.projection, w, h) };
   }
 
   view(): PlayerView {
@@ -440,6 +459,7 @@ export class ScenePlayer {
       projection: this.projection,
       auto: this.auto,
       fov: this.fov(),
+      zoom: this.zoom,
       key: this.keyMode(),
       chroma: this.chroma(),
       tuning: this.tuning,
@@ -500,6 +520,7 @@ export class ScenePlayer {
         return;
       case "projection": {
         this.projection = nextProjection(this.projection);
+        this.zoom = clampZoom(this.projection, this.zoom);
         this.keyGuess = guessKey({ names: [...this.scene.fileNames, this.scene.title], tags: this.scene.tags.map((t) => t.name) }, this.projection);
         // the guess itself is not stored, so a better guess later still wins
         this.storeView({ projection: this.projection === this.guess ? undefined : this.projection });
@@ -529,6 +550,11 @@ export class ScenePlayer {
         if (value === undefined) return;
         this.storeView({ chroma: { ...this.chroma(), [c.field]: chromaFromBar(c.field, value) } });
         this.applyMaterial();
+        this.o.onChange();
+        return;
+      case "resetZoom":
+        this.zoom = 0;
+        this.storeView({ zoom: undefined });
         this.o.onChange();
         return;
       case "lens": {

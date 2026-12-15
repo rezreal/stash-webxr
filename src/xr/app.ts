@@ -52,7 +52,10 @@ import { MediaLayerScreen, mediaLayerUnavailable } from "./mediaLayer.ts";
 import { elementId } from "./player.ts";
 import { hudPlaces, hudPx, sideHudPlaces } from "../play/focus.ts";
 import { shelfLabel, type ListPage, type Loadable } from "../vrui/layout.ts";
-import { pageStep, type StickState } from "./stick.ts";
+import { pageStep, zoomAxis, type StickState } from "./stick.ts";
+
+/** the thumbstick zoom's speed at full tilt */
+const ZOOM_M_PER_SEC = 2.5;
 import { firstPoseWatchdog } from "./escape.ts";
 import { ScenePlayer } from "./player.ts";
 import { DEFAULT_PREFS, parsePrefs, type PlayerPrefs } from "../play/progress.ts";
@@ -826,6 +829,8 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
   };
   const frameStep = (t: number, frame?: XRFrame) => {
     if (!frame) return;
+    // this frame's seconds, for the thumbstick zoom (capped: a stalled frame does not jump)
+    const dtSec = lastT ? Math.min(0.1, (t - lastT) / 1000) : 0;
     if (lastT) frameMs = frameMs ? frameMs * 0.95 + (t - lastT) * 0.05 : t - lastT;
     lastT = t;
     const pose = frame.getViewerPose(refSpace);
@@ -910,8 +915,12 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
       p.card = card;
       if (card) cardHover = card;
       if (p.hovered) hovered.add(p.hovered);
-      const axes = player || focus ? undefined : p.source.gamepad?.axes;
-      if (axes) {
+      const axes = focus ? undefined : p.source.gamepad?.axes;
+      if (axes && player) {
+        // playing: up brings the picture closer, down pushes it away
+        const z = zoomAxis(axes);
+        if (z) player.zoomBy(z * ZOOM_M_PER_SEC * dtSec);
+      } else if (axes) {
         const step = pageStep(p.stick, axes);
         if (step) ui.page(step);
       }
@@ -919,6 +928,7 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
     if (before.length !== hovered.size || before.some((w) => !hovered.has(w))) dirty = true;
     if (!player && !focus) shelves.setHovered(cardHover);
     if (player) {
+      player.group.position.z = player.zoomM() * arScale();
       player.frame();
       if (playerChanged || Math.floor(player.video.currentTime || 0) !== ui.state.player?.timeSec) {
         playerChanged = false;

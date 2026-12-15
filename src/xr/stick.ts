@@ -24,3 +24,18 @@ export function pageStep(state: StickState, axes: readonly number[]): -1 | 0 | 1
   state.armed = false;
   return v > 0 ? 1 : -1;
 }
+
+const ZOOM_DEAD = 0.2;
+
+/**
+ * While a scene plays the thumbstick zooms: up brings the picture closer,
+ * down pushes it away. Returns -1..1 (up positive), 0 inside the dead zone;
+ * mostly sideways pushes count as nothing.
+ */
+export function zoomAxis(axes: readonly number[]): number {
+  const x = axes.length >= 4 ? axes[2]! : axes[0] ?? 0;
+  const y = axes.length >= 4 ? axes[3]! : axes[1] ?? 0;
+  if (!Number.isFinite(y) || Math.abs(y) < ZOOM_DEAD || Math.abs(x) > Math.abs(y)) return 0;
+  // xr-standard: up is -1
+  return (-Math.sign(y) * (Math.abs(y) - ZOOM_DEAD)) / (1 - ZOOM_DEAD);
+}

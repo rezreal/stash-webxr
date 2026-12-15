@@ -195,6 +195,20 @@ export function saveOverride(storage: StorageLike | undefined, sceneId: string, 
   }
 }
 
+/**
+ * How far the picture can be brought towards you (m, positive) or pushed
+ * away (negative): the screen from 0.8 m to 9.4 m ahead; a sphere's centre
+ * moved so straight ahead is 3 m to 18 m away.
+ */
+export function zoomRange(p: Projection): [number, number] {
+  return shapeOf(p) === "flat" ? [-6, FLAT.dist - 0.8] : [-6, SPHERE_R - 3];
+}
+
+export function clampZoom(p: Projection, z: number): number {
+  const [a, b] = zoomRange(p);
+  return Math.min(b, Math.max(a, Number.isFinite(z) ? z : 0));
+}
+
 /** one eye's picture in video px */
 export function eyeFrame(p: Projection, w: number, h: number): { width: number; height: number } {
   const s = stereoOf(p);

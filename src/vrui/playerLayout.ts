@@ -25,6 +25,8 @@ export interface PlayerView {
   projection: Projection;
   /** projection is the guess (no per-scene override) */
   auto: boolean;
+  /** brought closer (m, positive) or pushed away with the thumbstick */
+  zoom?: number;
   /** a fisheye's lens, degrees (shown with fisheye projections) */
   fov?: number;
   /** what is cut out: the hall or your room shows around the performers */
@@ -87,6 +89,9 @@ export function playerLayout(p: PlayerView): Widget[] {
     if (key === "chroma")
       out.push({ kind: "button", rect: r(PAD, 32 + 5 * (h + 14), SIDE_W, h), label: "Tune key", action: { type: "player", cmd: { cmd: "tuneKey" } }, active: !!p.tuning });
   }
+  const z = Math.round((p.zoom ?? 0) * 10) / 10;
+  if (z !== 0)
+    out.push({ kind: "button", rect: r(PAD, 32 + 6 * (h + 14), SIDE_W, h), label: `Zoom ${z > 0 ? "+" : ""}${z.toFixed(1)} m · reset`, action: { type: "player", cmd: { cmd: "resetZoom" } } });
   if (isFisheye(p.projection))
     out.push({ kind: "button", rect: r(PAD, 32 + 3 * (h + 14), SIDE_W, h), label: `Lens: ${Math.round(p.fov ?? 190)}°`, action: { type: "player", cmd: { cmd: "lens" } } });
   out.push({ kind: "button", rect: r(PAD, CANVAS_H - 32 - 2 * h - 14, SIDE_W, h), label: "Re-centre", action: { type: "recenter" } });
@@ -140,7 +145,7 @@ export function playerLayout(p: PlayerView): Widget[] {
   out.push({
     kind: "text",
     rect: r(X0, 1066, CW, 56),
-    text: "Point at the bar to seek. Grip (squeeze) hides or shows the console.",
+    text: "Point at the bar to seek. Thumbstick up / down zooms. Grip hides or shows the console.",
     size: 28,
     tone: "muted",
   });

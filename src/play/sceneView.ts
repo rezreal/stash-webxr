@@ -11,6 +11,8 @@ export const VIEW_FIELD = "webxr_view";
 
 export interface SceneView {
   projection?: Projection;
+  /** brought closer (m, positive) or pushed away with the thumbstick */
+  zoom?: number;
   /** a fisheye lens's field of view, degrees (the Lens button) */
   fov?: number;
   /** played with passthrough (AR) or without; absent: as the room is */
@@ -48,6 +50,7 @@ export function readSceneView(customFields: Readonly<Record<string, unknown>> | 
   const v: SceneView = {};
   if (typeof r.projection === "string" && (PROJECTIONS as string[]).includes(r.projection)) v.projection = r.projection as Projection;
   if (typeof r.passthrough === "boolean") v.passthrough = r.passthrough;
+  if (typeof r.zoom === "number" && Number.isFinite(r.zoom) && Math.abs(r.zoom) <= 20 && r.zoom !== 0) v.zoom = r.zoom;
   if (typeof r.fov === "number" && Number.isFinite(r.fov) && r.fov >= 90 && r.fov <= 360) v.fov = r.fov;
   if (typeof r.key === "string" && (KEY_MODES as string[]).includes(r.key)) v.key = r.key as KeyMode;
   const chroma = readChroma(r.chroma);
@@ -61,6 +64,7 @@ export function writeSceneView(v: SceneView): string | null {
   if (v.projection) out.projection = v.projection;
   if (typeof v.passthrough === "boolean") out.passthrough = v.passthrough;
   if (typeof v.fov === "number") out.fov = v.fov;
+  if (typeof v.zoom === "number" && v.zoom !== 0) out.zoom = v.zoom;
   if (v.key) out.key = v.key;
   if (v.chroma) out.chroma = { ...v.chroma };
   return Object.keys(out).length ? JSON.stringify(out) : null;

@@ -90,6 +90,7 @@ bundle) or `./build.sh` for the package source in `dist/`. Every push to
 | click | trigger, or pinch: on a cover to pick it up, on a performer to see their scenes, on a console button to press it |
 | back | grip / squeeze (puts the picked cover back) |
 | previous / next page | thumbstick up / down (or left / right), one flick per page, or the console's buttons |
+| zoom (while a scene plays) | thumbstick up brings the picture closer, down pushes it away, the further you tilt the faster |
 | room turned wrong | **Re-centre** on the console turns the room to where you are looking |
 | leave | **Exit VR** in the sidebar, the headset's own system button, or on the page: the **Exit VR** bar or Escape |
 
@@ -110,6 +111,7 @@ hidden then). The console shows the controls:
 | **Passthrough** | (AR-capable sessions only) this scene in your room or in the hall; kept with the scene like View, so it plays that way next time. Until changed, a scene follows the room's switch |
 | **Cut-out** | Off, **Alpha mask** or **Chroma key**: the background of a passthrough video is cut out, so the performers stand in the hall (VR) or in your room (passthrough on). Kept with the scene. Fisheye files with `_alpha` in the name (or an `alpha` tag) are guessed as alpha masks and play with passthrough on until you choose otherwise |
 | **Tune key** | (chroma key) the screen's color (green, deep green, blue) and sliders for similarity, smoothness and spill, in place of the markers; kept with the scene |
+| **Zoom … · reset** | shows while the picture is zoomed (thumbstick up / down): back to its usual distance. A flat screen comes from 3.4 m to as close as 0.8 m or goes back to 9.4 m; a 180° / fisheye / 360° sphere's centre moves, so straight ahead comes from 12 m to as close as 3 m (or 18 m), and what is ahead grows. Kept with the scene |
 | **Hide console** | or grip (squeeze); any click or grip brings it back (a click on another plugin's HUD stays that HUD's) |
 
 If the browser refuses sound without a click, the scene starts muted and

@@ -29,6 +29,8 @@ export type PlayerCmd =
   | { cmd: "projection" }
   /** a fisheye's lens: 180 / 190 / 200 / 220° */
   | { cmd: "lens" }
+  /** back to the picture's usual distance */
+  | { cmd: "resetZoom" }
   /** what is cut out in passthrough: off / alpha mask / chroma key */
   | { cmd: "key" }
   /** the chroma key's settings panel, in place of the markers */

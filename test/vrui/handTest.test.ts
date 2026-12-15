@@ -90,7 +90,7 @@ describe("hand test view", () => {
     const ui = new VrUi({
       source: fakeSource().source,
       perPage: 12,
-      onPlay() {},
+      playInVr: () => true,
       onExit() {},
       onRecenter() {},
       infoRows: () => [],

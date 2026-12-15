@@ -249,7 +249,7 @@ export class ScenePlayer {
     const code = this.video.error?.code;
     this.log("[webxr] video error", code, this.video.error?.message);
     if (this.triedFallback) {
-      this.error = "The scene could not be played in VR. Try Hand off to stash's player in the plugin settings.";
+      this.error = "The scene could not be played in VR (format not supported by this browser).";
       this.o.onChange();
       return;
     }

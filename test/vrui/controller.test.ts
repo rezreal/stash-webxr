@@ -14,7 +14,7 @@ function make(total = 40, extra: Partial<ConstructorParameters<typeof VrUi>[0]> 
   const ui = new VrUi({
     source: f.source,
     perPage: 12,
-    onPlay: (id, t) => played.push([id, t]),
+    playInVr: (s, t) => (played.push([s.id, t]), true),
     onExit: () => exits++,
     onRecenter: () => recenters++,
     infoRows: () => [],
@@ -49,7 +49,7 @@ describe("VR library controller", () => {
 
   it("remembers the list across sessions through initialQuery", async () => {
     const f = fakeSource(10);
-    const ui = new VrUi({ source: f.source, perPage: 12, onPlay() {}, onExit() {}, onRecenter() {}, infoRows: () => [], onChange() {}, initialQuery: { ...DEFAULT_QUERY, shelf: "recent" } });
+    const ui = new VrUi({ source: f.source, perPage: 12, playInVr: () => true, onExit() {}, onRecenter() {}, infoRows: () => [], onChange() {}, initialQuery: { ...DEFAULT_QUERY, shelf: "recent" } });
     ui.start();
     await tick();
     assert.equal(f.queries[0]!.shelf, "recent");

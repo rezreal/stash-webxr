@@ -111,7 +111,6 @@ describe("player console layout", () => {
 describe("player in the controller", () => {
   function make(inVr: boolean) {
     const f = fakeSource(40);
-    const handedOff: [string, number][] = [];
     const started: [string, number][] = [];
     const commands: [PlayerCmd, number | undefined][] = [];
     let stops = 0;
@@ -121,7 +120,6 @@ describe("player in the controller", () => {
     const ui: VrUi = new VrUi({
       source: f.source,
       perPage: 12,
-      onPlay: (id, t) => handedOff.push([id, t]),
       playInVr: (scene, t) => {
         if (!inVr) return false;
         started.push([scene.id, t]);
@@ -135,7 +133,7 @@ describe("player in the controller", () => {
       infoRows: () => [],
       onChange: () => {},
     });
-    return { ui, handedOff, started, commands, stops: () => stops, finds: () => findScene };
+    return { ui, started, commands, stops: () => stops, finds: () => findScene };
   }
 
   it("Play with the details at hand starts the in-VR player; Back returns to fresh details", async () => {
@@ -145,7 +143,6 @@ describe("player in the controller", () => {
     await tick();
     m.ui.act({ type: "play", sceneId: "7", startSec: 42 });
     assert.deepEqual(m.started, [["7", 42]]);
-    assert.deepEqual(m.handedOff, []);
     assert.equal(m.ui.state.view, "player");
     assert.equal(m.ui.openSceneId(), "7", "the picked cover stays picked");
 
@@ -166,20 +163,20 @@ describe("player in the controller", () => {
     assert.equal(m.commands.length, 1, "player controls do nothing outside the player");
   });
 
-  it("falls back to the hand-off when the player declines (setting, Spiral scenes)", async () => {
+  it("when the player declines (another plugin's video shows), the details stay", async () => {
     const m = make(false);
     m.ui.start();
     m.ui.act({ type: "open", sceneId: "7" });
     await tick();
     m.ui.act({ type: "play", sceneId: "7", startSec: 0 });
-    assert.deepEqual(m.handedOff, [["7", 0]]);
+    assert.deepEqual(m.started, []);
     assert.equal(m.ui.state.view, "detail");
   });
 
   it("redraws only when something shown changed", async () => {
     let changes = 0;
     const f = fakeSource(4);
-    const ui = new VrUi({ source: f.source, perPage: 12, onPlay: () => {}, onExit: () => {}, onRecenter: () => {}, infoRows: () => [], onChange: () => changes++ });
+    const ui = new VrUi({ source: f.source, perPage: 12, playInVr: () => true, onExit: () => {}, onRecenter: () => {}, infoRows: () => [], onChange: () => changes++ });
     ui.showPlayer(view());
     const n = changes;
     ui.updatePlayer({ timeSec: 150, playing: true });

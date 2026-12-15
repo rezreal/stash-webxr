@@ -30,8 +30,10 @@ for the Pico browser; any browser with WebXR `immersive-vr` should work.
   name, tags and frame, switchable per scene). The console becomes the
   remote: play / pause, seek bar with the markers, ±10 s, volume, Back to
   the library. Resume time and play count are saved like stash's own
-  player does. Or, as a setting, Play **hands off to stash's own player,
-  fullscreen**, where the headset browser's native video player takes over,
+  player does. (Until 0.9 Play could instead hand off to the headset
+  browser's own fullscreen player; that player cannot be told a scene's
+  projection, remembers nothing and cannot show passthrough videos, so it
+  is gone),
 - a small contract, `window.stashXR`, for other plugins to follow the
   session: Skilltree's head gaze, and anything that follows what plays (for
   example Toy Sync driving toys from the scene's funscript) with
@@ -66,8 +68,7 @@ also offers **Enter AR**. You get the same shelves, previews and console,
 but in your own room: no white hall, and the shelves stand at 1.8 m instead
 of 3 m so they fit inside real walls. They are scaled about your eyes, so
 they look exactly as large as in VR. Everything else (pointing, paging, Play,
-Back to VR, `window.stashXR`) works the same. Back to VR returns to AR if
-that is where you came from.
+`window.stashXR`) works the same.
 
 Build from source: `npm install`, then `npm run check` (type check, tests,
 bundle) or `./build.sh` for the package source in `dist/`. Every push to
@@ -109,22 +110,12 @@ Other plugins' panels (`stashXR.hud()`, below) stand to the right of the
 console while a scene plays, about 50° to the right and 1.4 m away; point
 and click on them like on the console.
 
-With **Play** set to `handoff` (see Settings), Play ends the VR session,
-opens the scene page and makes the video fullscreen instead. Use the
-browser's video player to switch to SBS / 180°. When you leave fullscreen, a
-**Back to VR** button on the page takes you back to the room where you left
-it (same list, search, filters, page). Audio-only scenes showing Spiral
-Visualizer always go this way.
-
 ## Settings
 
 | Setting | Default | |
 |---|---|---|
-| Play | `vr` | `vr`: **Play in VR**, inside the running session (the session, and `window.stashXR`, stay alive). `handoff`: **Hand off to stash's player**, leaving VR (the two settings below). Audio-only scenes showing Spiral Visualizer always hand off. |
-| Fullscreen on play | `video` | With the hand-off: `video`: the bare `<video>` element (what headset browsers hand to their native VR player). `player`: stash's whole video.js player (controls and other plugins' overlays stay, but the browser may not offer its VR modes). `none`: open the scene page and play, no fullscreen. |
 | Video debug readout | off | On: a small readout 40° to the left (2 m away, eye height) whenever a video plays in VR / AR: the `<video>`'s readyState, network state and error, whether `currentTime` moves, frame size, texture uploads and decoded frames per second, an 8 × 8 pixel probe, where its `src` points, page / session visibility, the last frame-loop error, and the **picture watch**'s diagnosis and the fallback it took (below). It also shows on its own, with the setting off, while the picture has been missing for 3 s or a fallback is in use (and the same text goes to the console as `[webxr] video problem` / `[webxr] picture: …`). |
 | Colors in VR / AR | `theme` | `theme`: the console, the shelves and the hall take their colors from stash's theme as the page shows it when you enter VR, so a theme plugin counts too. Text colors are lifted where the theme's own would be hard to read in a headset. `clinical`: the pale white hall with a cyan accent of earlier versions. |
-| Spiral visuals on play | `sbs180` | For audio-only scenes showing [Spiral Visualizer](https://github.com/rezreal/stash-spiral-visualizer) 0.4+: Play asks it for its visuals as a fullscreen video: `sbs180` fills your view, `sbs` is a smaller flat floating screen. `off`: always use Fullscreen on play. |
 
 ## Design
 
@@ -217,25 +208,6 @@ Decisions, and why:
   *minimum play percent*, one `sceneAddPlay`. Reaching the end saves resume
   0. stash's *track activity* switched off means nothing is saved. Both
   settings are read from stash's UI config.
-- **The hand-off to stash's own player** stays as a setting, and for
-  audio-only scenes while Spiral Visualizer is installed: Toy Sync,
-  Skilltree's page hooks and the spiral visualizer hook that player
-  (video.js on the scene page), so they work there. The plugin navigates to
-  `/scenes/<id>?autoplay=true&t=<sec>` while still inside the XR select
-  event, ends the session, waits for that scene's `<video>`, then requests
-  fullscreen and plays (seeking through video.js if `t` was ignored). The
-  native VR player (SBS / 180°) is the browser's then.
-- **Fullscreen fallback.** `requestFullscreen()` needs user activation.
-  Whether an XR `select` grants it, and whether it survives the session
-  ending, differs between browsers. If it is refused, a large **Play
-  fullscreen** button appears on the page: one more click.
-- **Spiral Visualizer for audio scenes.** Its spiral is drawn over the
-  player, and a headset's native player only shows the `<video>` itself. So
-  when `window.stashSpiralViz` (version ≥ 2) reports it is showing for the
-  scene, Play calls its `startVr({ stereo })`. That plays its visuals as a
-  fullscreen video in SBS or SBS 180° while the scene's audio keeps playing.
-  If it declines, or its video does not come up (no user activation left), you
-  get the usual fullscreen or the **Play fullscreen** button.
 - **Always a way out.** While a session runs, the page shows an **Exit VR**
   bar, and Escape or leaving the tab ends the session. These matter on desktop
   browsers with an emulator or PC VR runtime, where the page stays visible.
@@ -381,9 +353,6 @@ window.stashXR = {
     equirect angle).
   - Back to the library (or the session ending) switches back to the
     console. Hiding the console does not change `screen()`.
-- With Play = `handoff`, and for Spiral Visualizer scenes, the session ends
-  when the user plays a scene; listeners get `onSession(null)`, then the
-  browser's fullscreen video player takes over.
 - `frameRect` (on `content: "video"`, library playback and focus mode
   alike) is the rectangle of the **source frame** (px, top-left origin)
   that `viewport` shows; `viewport` is its size. Flat 2D: the whole frame;
@@ -498,14 +467,6 @@ rendering the room and console with an ordinary camera). Not yet confirmed on th
   `findScene`, against a real stash v0.31,
 - `sceneSaveActivity` / `sceneAddPlay` and the `ui` config's
   `trackActivity` / `minimumPlayPercent` against stash v0.31,
-- whether an XR `select` grants the user activation `requestFullscreen()`
-  needs after the session ends, or the **Play fullscreen** fallback is always
-  needed,
-- that fullscreening the `<video>` element (setting `video`) is what makes
-  the Pico browser offer its native SBS / 180° player, and whether `player`
-  does too,
-- stash honouring `?autoplay=true&t=` on the scene page (the plugin seeks
-  itself if `t` was ignored),
 - the `resume_time` and `play_count` scene filters behind Continue watching /
   Recently played, against stash v0.31's schema,
 - console legibility at 1.2 m wide and 1 m away, cover legibility at 3 m,

@@ -7,8 +7,7 @@ description: >-
   played, search, sort, filter by tag / performer / rating and open scene
   details with markers, pointed at with the controller ray or a hand pinch.
   Play plays the scene inside VR, on a screen or around you (SBS / 180 / 360
-  degrees), with controls on the console; or, as a setting, leaves VR for
-  stash's own player, fullscreen. "VR" in the navbar.
+  degrees), with controls on the console. "VR" in the navbar.
   Also in AR (passthrough) where the headset browser supports it.
   Other plugins can follow the session through window.stashXR, and show
   their own page video in it, distraction-free (focus mode).
@@ -26,36 +25,6 @@ ui:
     /: assets
 
 settings:
-  player:
-    displayName: Play
-    description: >-
-      Where Play plays a scene. vr (default): Play in VR - inside the running
-      session, on a screen or around you (flat, SBS 3D, 180 or 360 degrees,
-      guessed per scene and switchable on the console); the session, and
-      window.stashXR for other plugins, stays alive. handoff: Hand off to
-      stash's player - leave VR and play in stash's own player, fullscreen
-      (see the next setting). Audio-only scenes showing Spiral Visualizer are
-      always handed off.
-    type: STRING
-  fullscreen:
-    displayName: Fullscreen on play
-    description: >-
-      With Play = handoff (and for Spiral Visualizer scenes): what Play makes
-      fullscreen after leaving VR. video (default): the bare
-      <video> element, which is what headset browsers hand to their native
-      VR video player. player: stash's whole player (video.js controls and
-      other plugins' overlays stay visible, but the browser may not offer its
-      VR modes). none: just open the scene page and start playing.
-    type: STRING
-  spiralVr:
-    displayName: Spiral visuals on play
-    description: >-
-      For audio-only scenes showing Spiral Visualizer (0.4 or newer): Play
-      asks it for its visuals as a fullscreen video your headset player can
-      show in 3D. sbs180 (default): side-by-side 180 degrees, which fills
-      your view. sbs: side by side on a flat floating screen (smaller).
-      off: always use the Fullscreen on play setting instead.
-    type: STRING
   videoDebug:
     displayName: Video debug readout
     description: >-

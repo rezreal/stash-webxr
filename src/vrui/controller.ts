@@ -18,13 +18,12 @@ export interface VrUiOptions {
   source: SceneSource;
   /** scenes per page: what the shelves hold */
   perPage: number;
-  /** Play / Resume / a marker: leave VR and play (the hand-off) */
-  onPlay(sceneId: string, startSec: number): void;
   /**
    * Play / Resume / a marker with the scene's details at hand: true when the
-   * in-VR player took it (it then calls showPlayer), false for the hand-off
+   * in-VR player took it (it then calls showPlayer); false: it could not
+   * (another plugin's video is showing), and the details stay
    */
-  playInVr?(scene: SceneDetail, startSec: number): boolean;
+  playInVr(scene: SceneDetail, startSec: number): boolean;
   /** a player control on the console; value: where a bar was hit (0..1) */
   onPlayer?(cmd: PlayerCmd, value?: number): void;
   /** ◀ Library / Back while playing: stop the player */
@@ -255,8 +254,7 @@ export class VrUi {
       case "play": {
         const start = Math.max(0, a.startSec);
         const d = "value" in this.state.detail ? this.state.detail.value : undefined;
-        if (d && d.id === a.sceneId && this.o.playInVr?.(d, start)) return;
-        this.o.onPlay(a.sceneId, start);
+        if (d && d.id === a.sceneId) this.o.playInVr(d, start);
         return;
       }
       case "player":

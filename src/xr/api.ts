@@ -22,12 +22,6 @@ export interface StartOptions {
   source: SceneSource;
   /** the pre-session readout, appended to VR's XR info view */
   probeRows: CapabilityRow[];
-  /**
-   * Play / Resume / a marker. Called synchronously inside the XR select
-   * event, so whatever needs user activation should happen right there; the
-   * callee ends the session.
-   */
-  onPlay(sceneId: string, startSec: number): void;
   /** facts about the running session, whenever they change (for the readout) */
   onFacts(facts: SessionFacts): void;
   /** the app gave up (no viewer pose in time, a render error); the session is being ended */

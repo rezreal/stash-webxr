@@ -1,12 +1,10 @@
 /* WebXR. Everything is scoped under .webxr-* (the navbar button, the Enter VR
-   dialog, the hand-off overlays), so stash's own pages are never affected.
+   dialog, the page overlays), so stash's own pages are never affected.
    Fits stash's dark Bootstrap 4 theme. Inside VR everything is drawn on a
    canvas, not styled here. */
 
 .webxr-nav,
-.webxr-dialog,
-.webxr-play-overlay,
-.webxr-back-pill {
+.webxr-dialog {
   --wx-text: #f5f8fa;
   --wx-muted: #a7b6c2;
   --wx-panel: #202b33;
@@ -137,9 +135,7 @@ p.webxr-muted {
 .webxr-caps td {
   word-break: break-word;
 }
-.webxr-copy,
-.webxr-play-close,
-.webxr-back-pill button {
+.webxr-copy {
   margin-top: 0.75rem;
   background: transparent;
   color: var(--wx-text);
@@ -147,54 +143,6 @@ p.webxr-muted {
   border-radius: 0.3rem;
   padding: 0.3rem 0.8rem;
   cursor: pointer;
-}
-
-.webxr-play-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 1070;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 1rem;
-  background: rgba(0, 0, 0, 0.55);
-}
-.webxr-play-button {
-  font-size: 2rem;
-  font-weight: 600;
-  padding: 1.2rem 2.4rem;
-  color: #fff;
-  background: var(--wx-accent);
-  border: 0;
-  border-radius: 0.6rem;
-  cursor: pointer;
-}
-
-.webxr-back-pill {
-  position: fixed;
-  right: 1rem;
-  bottom: 1rem;
-  z-index: 1065;
-  display: flex;
-  gap: 0.25rem;
-  background: var(--wx-panel);
-  border: 1px solid var(--wx-border);
-  border-radius: 2rem;
-  padding: 0.25rem;
-  box-shadow: 0 0.5rem 1.5rem rgba(0, 0, 0, 0.5);
-}
-.webxr-back-pill button {
-  margin: 0;
-  border: 0;
-  border-radius: 2rem;
-  font-size: 1.1rem;
-  padding: 0.5rem 1rem;
-}
-.webxr-back-pill button:first-child {
-  background: var(--wx-accent);
-  color: #fff;
-  font-weight: 600;
 }
 
 .webxr-invr-bar,

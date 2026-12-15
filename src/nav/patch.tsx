@@ -1,9 +1,7 @@
 // Puts the VR button into stash's navbar (MainNavBar.UtilityItems, like Toy
 // Sync's device menu), before whatever is already there. The after-fn runs
-// in stash's render: it only returns elements. The button component also
-// hands stash's router history to the launcher, so Play can navigate to the
-// scene without a page reload.
-import { setHistory, setSettings } from "../launcher.ts";
+// in stash's render: it only returns elements.
+import { setSettings } from "../launcher.ts";
 import { parseSettings } from "../settings.ts";
 import { pluginApi, usePluginSettings } from "../ui/pluginApi.ts";
 import { VrDialog } from "./VrDialog.tsx";
@@ -24,15 +22,11 @@ function HeadsetIcon() {
 }
 
 export function VrNavButton() {
-  const history = pluginApi().libraries.ReactRouterDOM.useHistory();
   const settings = parseSettings(usePluginSettings());
   const [open, setOpen] = React.useState(false);
   const [visible, setVisible] = React.useState(false);
   // stashXR.enter() sessions start from other plugins' pages: they use these
   setSettings(settings);
-  React.useEffect(() => {
-    setHistory(history);
-  }, [history]);
   React.useEffect(() => {
     let alive = true;
     navButtonVisible({ isSecureContext: window.isSecureContext, xr: navigator.xr, scope: {} }).then((v) => alive && setVisible(v));

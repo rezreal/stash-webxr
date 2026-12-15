@@ -51,7 +51,6 @@ import { pageStep, type StickState } from "./stick.ts";
 import { firstPoseWatchdog } from "./escape.ts";
 import { ScenePlayer } from "./player.ts";
 import { DEFAULT_PREFS, parsePrefs, type PlayerPrefs } from "../play/progress.ts";
-import { playRoute, spiralInstalled } from "../play/route.ts";
 
 /** shelves at 3 m * this in AR */
 const AR_SHELF_SCALE = 0.6;
@@ -511,7 +510,6 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
   });
   const startPlayer = (scene: SceneDetail, startSec: number): boolean => {
     if (ending || inFocus()) return false;
-    if (playRoute(o.settings, scene, spiralInstalled(globalThis)) !== "vr") return false;
     void stopPlayer();
     const p = new ScenePlayer({
       scene,
@@ -563,12 +561,6 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
     playInVr: startPlayer,
     onPlayer: playerCommand,
     onStopPlayer: () => void stopPlayer(),
-    onPlay: (sceneId, startSec) => {
-      if (ending) return;
-      ending = true;
-      lastQuery = ui.state.query;
-      o.onPlay(sceneId, startSec);
-    },
     infoRows,
     handTest: () => handLog.view(),
     onClearHandLog: () => {

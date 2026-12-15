@@ -24,6 +24,8 @@ export interface PlayerView {
   projection: Projection;
   /** projection is the guess (no per-scene override) */
   auto: boolean;
+  /** the element's playback rate when it is not 1 (another plugin may slow the video down); shown next to the state */
+  rate?: number;
 }
 
 const PAD = 24;
@@ -38,10 +40,11 @@ const r = (x: number, y: number, w: number, h: number): Rect => ({ x, y, w, h })
 export const SEEK_BAR = r(X0, 220, CW, 100);
 export const VOLUME_BAR = r(X0 + 1340, 400, CW - 1340, 90);
 
-function statusText(p: PlayerView): string {
+export function statusText(p: PlayerView): string {
   const time = `${formatDuration(p.timeSec) || "0:00"} / ${formatDuration(p.durationSec) || "–:––"}`;
   const state = p.error ? "Stopped" : p.buffering ? "Loading…" : p.playing ? "Playing" : "Paused";
-  return `${time} · ${state}`;
+  const rate = p.rate !== undefined && Number.isFinite(p.rate) && Math.abs(p.rate - 1) > 0.001 ? ` · ${Math.round(p.rate * 100) / 100}×` : "";
+  return `${time} · ${state}${rate}`;
 }
 
 export function playerLayout(p: PlayerView): Widget[] {

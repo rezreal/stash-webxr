@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { HUD_GAP, SPHERE_HUD, frameRect, hudPlaces, hudPx } from "../../src/play/focus.ts";
+import { HUD_GAP, SIDE_HUD, SPHERE_HUD, frameRect, hudPlaces, hudPx, sideHudPlaces } from "../../src/play/focus.ts";
 import { FLAT, screenSpec, type Projection } from "../../src/play/projection.ts";
 
 const near = (a: number, b: number, eps = 1e-9) => assert.ok(Math.abs(a - b) < eps, `${a} != ${b}`);
@@ -73,6 +73,49 @@ describe("hudPlaces", () => {
   it("an empty canvas still gets a quad", () => {
     const [p] = hudPlaces("flat", 1920, 1080, [{ widthM: 2, canvasW: 0, canvasH: 0 }]);
     assert.ok(p && p.heightM > 0);
+  });
+});
+
+describe("sideHudPlaces", () => {
+  // the console: 1.2 m wide, 1.05 m ahead (placement.ts)
+  const consoleHalfAngle = Math.atan2(0.6, 1.05);
+
+  it("stands to the right of the console, turned to face the eyes, as large to the eye as under a flat screen", () => {
+    const [p] = sideHudPlaces([{ widthM: 1.6, canvasW: 1600, canvasH: 400 }]);
+    assert.ok(p);
+    const k = SIDE_HUD.dist / FLAT.dist;
+    near(p.widthM, 1.6 * k);
+    near(p.heightM, 0.4 * k);
+    // to the right (+x), ahead (-z), turned right (negative yaw)
+    assert.ok(p.x > 0 && p.z < 0);
+    near(p.yaw, -SIDE_HUD.azimuth);
+    near(Math.atan2(p.x, -p.z), SIDE_HUD.azimuth);
+    // its left edge is right of the console's right edge, seen from the eyes
+    const leftEdge = SIDE_HUD.azimuth - Math.atan2(p.widthM / 2, Math.hypot(p.x, p.z));
+    assert.ok(leftEdge > consoleHalfAngle, `${leftEdge} <= ${consoleHalfAngle}`);
+    // top edge at SIDE_HUD.top, below the eyes, leaning back toward them
+    near(p.y + (p.heightM / 2) * Math.cos(p.tilt), SIDE_HUD.top);
+    assert.ok(p.tilt > 0 && p.tilt < Math.PI / 4);
+  });
+
+  it("stacks further HUDs below the first, oldest on top", () => {
+    const k = SIDE_HUD.dist / FLAT.dist;
+    const [a, b] = sideHudPlaces([
+      { widthM: 1.6, canvasW: 800, canvasH: 200 },
+      { widthM: 1.0, canvasW: 500, canvasH: 250 },
+    ]);
+    assert.ok(a && b);
+    const aBottom = a.y - (a.heightM / 2) * Math.cos(a.tilt);
+    const bTop = b.y + (b.heightM / 2) * Math.cos(b.tilt);
+    near(aBottom - bTop, HUD_GAP * k);
+    near(b.yaw, a.yaw);
+  });
+
+  it("focus mode's places stay under the screen, not turned", () => {
+    const [p] = hudPlaces("flat", 1920, 1080, [{ widthM: 1.6, canvasW: 1600, canvasH: 400 }]);
+    assert.ok(p);
+    assert.equal(p.x, 0);
+    assert.equal(p.yaw, 0);
   });
 });
 

@@ -23,8 +23,10 @@ for the Pico browser; any browser with WebXR `immersive-vr` should work.
   the library. Resume time and play count are saved like stash's own
   player does. Or, as a setting, Play **hands off to stash's own player,
   fullscreen**, where the headset browser's native video player takes over,
-- a small contract, `window.stashXR`, for other plugins (Skilltree's head
-  gaze) to follow the session.
+- a small contract, `window.stashXR`, for other plugins to follow the
+  session: Skilltree's head gaze, and anything that follows what plays (for
+  example Toy Sync driving toys from the scene's funscript) with
+  `playback()`, and shows its own panel in VR with `hud()`.
 
 Nothing leaves the browser; no server-side component.
 
@@ -87,10 +89,16 @@ hidden then). The console shows the controls:
 | markers | the buttons under the controls jump there |
 | **Mute** / volume bar | the volume is kept for next time |
 | **View** | cycles Flat 2D, Flat 3D (SBS), 180° 3D (SBS), 180° 2D, 360° 2D, 360° 3D (top/bottom); "auto" marks the guess, any other choice is kept for that scene |
-| **Hide console** | or grip (squeeze); any click or grip brings it back |
+| **Hide console** | or grip (squeeze); any click or grip brings it back (a click on another plugin's HUD stays that HUD's) |
 
 If the browser refuses sound without a click, the scene starts muted and
-the console says to press **Unmute**.
+the console says to press **Unmute**. When another plugin slows the video
+down (Toy Sync's edging does), the console shows the speed next to the
+state, e.g. `Playing · 0.5×`.
+
+Other plugins' panels (`stashXR.hud()`, below) stand to the right of the
+console while a scene plays, about 50° to the right and 1.4 m away; point
+and click on them like on the console.
 
 With **Play** set to `handoff` (see Settings), Play ends the VR session,
 opens the scene page and makes the video fullscreen instead. Use the
@@ -298,6 +306,12 @@ window.stashXR = {
     onSelect(cb: (x: number, y: number) => void): () => void, // trigger / pinch, canvas px
     remove(): void,
   },
+
+  // since 0.7.0, what plays in the session (optional, feature-detect each):
+  // a fresh object per call; null when nothing plays or outside a session
+  playback?(): { sceneId: string, video: HTMLVideoElement, source: "library" | "page" } | null,
+  // cb(playback()) right away, then on every change; returns unsubscribe
+  onPlayback?(cb: (p: { sceneId, video, source } | null) => void): () => void,
 };
 ```
 
@@ -380,8 +394,45 @@ seek and rate locks stay on the page). stash-webxr only displays it.
   texture is uploaded when the HUD is added and again only after
   `update()`. Trigger or hand pinch on it calls `onSelect(x, y)` with canvas
   px (the canvas's `width` / `height`, not CSS px). HUDs show in focus mode
-  only; there the controllers' rays and cursors are drawn only while they
-  point at a HUD, and nothing else takes the pointer.
+  and while the in-VR player plays a library scene (next section), not in
+  the library itself. In focus mode the controllers' rays and cursors are
+  drawn only while they point at a HUD, and nothing else takes the pointer.
+
+### Playback: what plays in the session (since 0.7.0)
+
+For a plugin that follows playback (drives devices from the scene's
+script, shows subtitles, keeps statistics). stash-webxr only reports; it
+does not know who listens.
+
+- `playback()` is `{ sceneId, video, source }` while a scene plays in the
+  session, else `null` (also outside a session). `onPlayback(cb)` calls `cb`
+  at once with the current value, then on every change of the scene, the
+  element or the source, and with `null` when playback ends: Back to the
+  library, focus released, or the session ending (`null` comes before
+  `onSession(null)`).
+- `source: "library"`: the in-VR player plays a scene (Play = `vr`). `video`
+  is the player's own `<video>`, which is not in the page's DOM. It stays the
+  same element for the whole scene; the transcode fallback only changes its
+  `src` (which resets `playbackRate` to 1, as any new source does).
+- `source: "page"`: focus mode shows another plugin's page `<video>`.
+  `video` is the page's element (re-read every frame; a swap by stash's
+  player is announced), never the picture watch's mirror element: the page's
+  element keeps the sound and the clock. A consumer that already follows
+  stash's scene page can ignore it.
+- `video` is the element with the real clock: `currentTime`, `paused`,
+  `ended`, `seeking`, `readyState`, `playbackRate` and its media events.
+  Library playback is this plugin's: a consumer may set `playbackRate` on
+  it (and pause / play it). The console then shows the speed, progress
+  keeps saving the resume time and the real time played, and the console's
+  controls work as usual. Focus mode's page element belongs to the page and
+  whoever drives it there.
+- HUDs during library playback stand in a column to the right of the
+  console (centred 50° right of ahead, 1.4 m away, top 0.1 m below the eyes,
+  each `widthM × 1.4 / 3.4` wide so it looks as large as under a 3.4 m
+  screen; not scaled in AR, like the console), oldest on top. Pointing works
+  like on the console; a select on a HUD goes only to its `onSelect` (it does
+  not bring a hidden console back, and the console's buttons under it are
+  not pressed). They stay while the console is hidden.
 
 ## Unverified on hardware
 
@@ -439,6 +490,11 @@ rendering the room and console with an ordinary camera). Not yet confirmed on th
   Each fallback gets 5 s before the next is tried. Unverified on the Pico:
   whether a media layer keeps decoding behind the session, the quad
   layer's size convention, and stash honouring `start=` on its transcode.
+- `playback()` (0.7.0): that the in-VR player's element keeps reporting
+  time, pause, seeking and rate events while the page is behind the session,
+  and that a consumer's `playbackRate` (down to about 0.1×) plays smoothly
+  there; HUDs beside the console during library playback: legibility at
+  1.4 m, 50° to the right, and whether that is comfortable to reach,
 - focus mode: the page's video.js `<video>` on a texture while the page is
   behind the session, and `enter()` from a click on the page. First report
   (0.6.0): no picture in VR or AR. 0.6.1 adds the video readout (setting

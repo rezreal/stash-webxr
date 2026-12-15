@@ -15,7 +15,13 @@
 // another plugin's page video alone, on the player's meshes (focus.ts), with
 // that plugin's HUD canvases under it. Nothing else is drawn: VR is a dark
 // void, AR is passthrough. Pointers only hit HUDs, and a ray shows only while
-// it points at one.
+// it points at one. HUDs also show while the in-VR player plays a library
+// scene: beside the console, to the right, where a select on them goes to
+// the HUD and not to the console.
+//
+// window.stashXR.playback() follows what plays: the in-VR player's element
+// ("library"), or focus mode's page element ("page", re-read every frame, so
+// a swapped element is announced).
 import * as THREE from "three";
 import { VrUi } from "../vrui/controller.ts";
 import { ImageCache, drawPanel } from "../vrui/draw.ts";
@@ -36,7 +42,7 @@ import { DIAGNOSIS_TEXT, PictureWatch, nextFallback, type Fallback } from "../pl
 import { PixelProbe, decodedFrames } from "./pictureProbe.ts";
 import { MediaLayerScreen, mediaLayerUnavailable } from "./mediaLayer.ts";
 import { elementId } from "./player.ts";
-import { hudPlaces, hudPx } from "../play/focus.ts";
+import { hudPlaces, hudPx, sideHudPlaces } from "../play/focus.ts";
 import { shelfLabel, type ListPage, type Loadable } from "../vrui/layout.ts";
 import { pageStep, type StickState } from "./stick.ts";
 import { firstPoseWatchdog } from "./escape.ts";
@@ -421,6 +427,7 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
     const f = focusScreen;
     if (!f) return;
     focusScreen = null;
+    if (!player) control.setPlayback(null);
     focusGroup.remove(f.group);
     f.dispose();
   };
@@ -445,12 +452,15 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
   }
   const hudGeo = new THREE.PlaneGeometry(1, 1);
   const hudViews = new Map<HudEntry, HudView>();
+  /** the HUD quads, rig-local (focus places are scaled for AR by hand, side places are not) */
+  const hudGroup = new THREE.Group();
+  eyes.add(hudGroup);
   const syncHuds = () => {
     const live = control.huds();
     for (const [entry, v] of hudViews) {
       if (live.includes(entry)) continue;
       hudViews.delete(entry);
-      focusGroup.remove(v.mesh);
+      hudGroup.remove(v.mesh);
       (v.mesh.material as THREE.Material).dispose();
       v.texture.dispose();
     }
@@ -461,27 +471,30 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
       texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
       const mesh = new THREE.Mesh(hudGeo, new THREE.MeshBasicMaterial({ map: texture, transparent: true, toneMapped: false }));
       mesh.renderOrder = 5;
-      focusGroup.add(mesh);
+      mesh.visible = false;
+      hudGroup.add(mesh);
       hudViews.set(entry, { entry, mesh, texture, version: entry.version });
     }
   };
-  /** every frame in focus mode: HUD places under the screen, fresh textures after update() */
+  /**
+   * every frame: HUDs under the screen in focus mode (scaled like it in AR),
+   * beside the console while a library scene plays, hidden otherwise; fresh
+   * textures after update()
+   */
   const layoutHuds = () => {
-    const show = inFocus();
+    const focus = inFocus();
+    const show = focus || player !== null;
     const views = control.huds().map((e) => hudViews.get(e)).filter((v): v is HudView => !!v);
+    const sizes = views.map((v) => ({ widthM: v.entry.widthM, canvasW: v.entry.canvas.width, canvasH: v.entry.canvas.height }));
     const cur = focusScreen?.current() ?? { projection: "flat" as const, w: 1920, h: 1080 };
-    const places = hudPlaces(
-      cur.projection,
-      cur.w,
-      cur.h,
-      views.map((v) => ({ widthM: v.entry.widthM, canvasW: v.entry.canvas.width, canvasH: v.entry.canvas.height })),
-    );
+    const k = focus ? playerScale : 1;
+    const places = focus ? hudPlaces(cur.projection, cur.w, cur.h, sizes) : sideHudPlaces(sizes);
     views.forEach((v, i) => {
       const pl = places[i]!;
       v.mesh.visible = show;
-      v.mesh.position.set(0, pl.y, pl.z);
-      v.mesh.rotation.set(-pl.tilt, 0, 0);
-      v.mesh.scale.set(pl.widthM, pl.heightM, 1);
+      v.mesh.position.set(pl.x * k, pl.y * k, pl.z * k);
+      v.mesh.rotation.set(-pl.tilt, pl.yaw, 0, "YXZ");
+      v.mesh.scale.set(pl.widthM * k, pl.heightM * k, 1);
       if (v.entry.version !== v.version) {
         v.version = v.entry.version;
         v.texture.needsUpdate = true;
@@ -507,6 +520,7 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
       log: (...a) => console.warn(...a),
     });
     player = p;
+    control.setPlayback({ sceneId: scene.id, video: p.video, source: "library" });
     // AR: closer, same apparent size, like the shelves
     p.group.scale.setScalar(playerScale);
     eyes.add(p.group);
@@ -519,6 +533,7 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
     const p = player;
     if (!p) return;
     player = null;
+    if (!focusScreen) control.setPlayback(null);
     eyes.remove(p.group);
     stageRoom();
     setConsole(true);
@@ -588,6 +603,14 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
       return view && px ? { widget: undefined, card: null, point: h.point, px, hud: view.entry } : null;
     }
     const onPanel = panel.visible ? raycaster.intersectObject(panel, false)[0] : undefined;
+    // library playback: HUDs beside the console take the pointer like the console does
+    const hudMeshes = player ? [...hudViews.values()].filter((v) => v.mesh.visible).map((v) => v.mesh) : [];
+    const onHud = hudMeshes.length ? raycaster.intersectObjects(hudMeshes, false)[0] : undefined;
+    if (onHud && (!onPanel || onHud.distance < onPanel.distance)) {
+      const view = [...hudViews.values()].find((v) => v.mesh === onHud.object);
+      const px = view && onHud.uv ? hudPx(onHud.uv.x, onHud.uv.y, view.entry.canvas.width, view.entry.canvas.height) : null;
+      if (view && px) return { widget: undefined, card: null, point: onHud.point, px, hud: view.entry };
+    }
     const card = player ? null : shelves.raycast(raycaster);
     if (card && (!onPanel || card.distance < onPanel.distance)) return { widget: undefined, card, point: card.point };
     if (!onPanel?.uv) {
@@ -691,10 +714,9 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
     ctrl.addEventListener("select", () => {
       // fresh hit: a transient pointer may not have had a frame of hover yet
       const hit = hitFor(p);
-      if (inFocus()) {
-        if (hit?.hud && hit.px) hit.hud.select(hit.px.x, hit.px.y);
-        return;
-      }
+      // a HUD's select is the HUD's (focus mode, or beside the console in library playback): it never reaches the console
+      if (hit?.hud && hit.px) return hit.hud.select(hit.px.x, hit.px.y);
+      if (inFocus()) return;
       if (handView()) {
         logEvent(i, p, "select", targetText(hit));
         // the marker: where the ray hit, or 1.5 m along it (red) when it hit nothing
@@ -778,7 +800,13 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
     }
     control.frame(frame, refSpace);
 
-    if (focusScreen) focusScreen.frame();
+    if (focusScreen) {
+      focusScreen.frame();
+      // the page's own element carries the clock (not the mirror the screen may show)
+      const page = focusScreen.pageElement();
+      const sceneId = focusScreen.request.sceneId;
+      control.setPlayback(page && sceneId ? { sceneId, video: page, source: "page" } : null);
+    }
     layoutHuds();
     const focus = inFocus();
 

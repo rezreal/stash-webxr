@@ -1,7 +1,8 @@
 // Focus mode's pure parts: which part of the video frame screen() reports
-// (frameRect), where HUD quads hang under the video screen, and how a ray's
-// hit on a HUD maps to its canvas px. Rig-local like projection.ts: eyes at
-// the origin, forward -Z, before the AR scale.
+// (frameRect), where HUD quads hang under the video screen (focus mode) or
+// beside the console (library playback), and how a ray's hit on a HUD maps
+// to its canvas px. Rig-local like projection.ts: eyes at the origin,
+// forward -Z, before the AR scale.
 import type { Rect } from "../contract.ts";
 import { FLAT, eyeFrame, eyeUv, screenSpec, shapeOf, type Projection } from "./projection.ts";
 
@@ -37,9 +38,12 @@ export const SPHERE_HUD = { dist: 2.4, top: -0.5 };
 
 export interface HudPlace {
   /** centre, rig-local */
+  x: number;
   y: number;
   z: number;
-  /** radians the top leans away (rotation.x = -tilt), so the quad faces the eyes */
+  /** radians the quad is turned about the vertical (positive = to the left, like the rig's yaw); 0 under the screen */
+  yaw: number;
+  /** radians the top leans away (rotation.x = -tilt, applied before the yaw: Euler "YXZ"), so the quad faces the eyes */
   tilt: number;
   widthM: number;
   heightM: number;
@@ -66,8 +70,39 @@ export function hudPlaces(p: Projection, videoW: number, videoH: number, huds: {
     const widthM = h.widthM;
     const heightM = h.canvasW > 0 && h.canvasH > 0 ? (widthM * h.canvasH) / h.canvasW : widthM / 4;
     const tilt = Math.atan2(-(top - heightM / 2), dist);
-    out.push({ y: top - (heightM / 2) * Math.cos(tilt), z: -dist + (heightM / 2) * Math.sin(tilt), tilt, widthM, heightM });
+    out.push({ x: 0, y: top - (heightM / 2) * Math.cos(tilt), z: -dist + (heightM / 2) * Math.sin(tilt), yaw: 0, tilt, widthM, heightM });
     top -= heightM * Math.cos(tilt) + HUD_GAP;
+  }
+  return out;
+}
+
+/**
+ * Library playback: the console (about ±30° wide, 1 m ahead, under the
+ * screen) and the video screen take the view ahead, and the video readout
+ * hangs 40° to the left. HUDs stand to the right instead: a column centred
+ * `azimuth` to the right, `dist` away, its top `top` below the eyes, each
+ * HUD as large to the eye as it would be under a flat screen (widthM scaled
+ * by dist / FLAT.dist).
+ */
+export const SIDE_HUD = { azimuth: (50 * Math.PI) / 180, dist: 1.4, top: -0.1 };
+
+/** HUDs beside the console while the in-VR player plays a library scene, oldest on top; not scaled for AR (the console is not either) */
+export function sideHudPlaces(huds: { widthM: number; canvasW: number; canvasH: number }[]): HudPlace[] {
+  const k = SIDE_HUD.dist / FLAT.dist;
+  const yaw = -SIDE_HUD.azimuth;
+  // the column's horizontal direction from the eyes: forward (-Z) turned by yaw
+  const fx = -Math.sin(yaw);
+  const fz = -Math.cos(yaw);
+  let top = SIDE_HUD.top;
+  const out: HudPlace[] = [];
+  for (const h of huds) {
+    const widthM = h.widthM * k;
+    const heightM = h.canvasW > 0 && h.canvasH > 0 ? (widthM * h.canvasH) / h.canvasW : widthM / 4;
+    const tilt = Math.atan2(-(top - heightM / 2), SIDE_HUD.dist);
+    // the centre: the top edge's point at `dist`, then half the height down the tilted quad
+    const back = (heightM / 2) * Math.sin(tilt);
+    out.push({ x: fx * (SIDE_HUD.dist - back), y: top - (heightM / 2) * Math.cos(tilt), z: fz * (SIDE_HUD.dist - back), yaw, tilt, widthM, heightM });
+    top -= heightM * Math.cos(tilt) + HUD_GAP * k;
   }
   return out;
 }

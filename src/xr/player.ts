@@ -182,7 +182,8 @@ export class ScenePlayer {
     this.material = new THREE.MeshBasicMaterial({ map: this.texture, toneMapped: false });
 
     const changed = () => o.onChange();
-    for (const ev of ["playing", "pause", "waiting", "seeked", "durationchange", "volumechange", "canplay"]) v.addEventListener(ev, changed);
+    // ratechange: another plugin (following stashXR.playback()) may slow the video down
+    for (const ev of ["playing", "pause", "waiting", "seeked", "durationchange", "volumechange", "canplay", "ratechange"]) v.addEventListener(ev, changed);
     v.addEventListener("loadedmetadata", () => {
       if (o.startSec >= 1 && Math.abs(v.currentTime - o.startSec) > 1) v.currentTime = o.startSec;
       this.build();
@@ -336,6 +337,7 @@ export class ScenePlayer {
       soundBlocked: this.soundBlocked,
       projection: this.projection,
       auto: this.auto,
+      ...(Math.abs((v.playbackRate || 1) - 1) > 0.001 ? { rate: v.playbackRate } : {}),
     };
   }
 

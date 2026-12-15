@@ -169,4 +169,56 @@ describe("stashXR contract", () => {
     assert.equal(c.huds().length, 0);
     assert.equal(changes, 6);
   });
+
+  it("playback(): null outside a session; listeners get the current value at once, then real changes only", () => {
+    const errors: unknown[] = [];
+    const c = createStashXR((...a) => errors.push(a));
+    const video = { id: "v" } as unknown as HTMLVideoElement;
+    const other = { id: "w" } as unknown as HTMLVideoElement;
+    // outside a session nothing plays
+    c.setPlayback({ sceneId: "7", video, source: "library" });
+    assert.equal(c.api.playback!(), null);
+    c.setSession(session, ref);
+    const seen: unknown[] = [];
+    const off = c.api.onPlayback!((p) => seen.push(p && { ...p }));
+    c.api.onPlayback!(() => {
+      throw new Error("boom");
+    });
+    c.setPlayback({ sceneId: "7", video, source: "library" });
+    c.setPlayback({ sceneId: "7", video, source: "library" }); // same: no call
+    c.setPlayback({ sceneId: "7", video: other, source: "library" }); // a swapped element is a change
+    c.setPlayback({ sceneId: "7", video: other, source: "page" });
+    c.setPlayback({ sceneId: "8", video: other, source: "page" });
+    c.setPlayback(null);
+    c.setPlayback(null);
+    off();
+    c.setPlayback({ sceneId: "9", video, source: "library" });
+    assert.deepEqual(seen, [
+      null,
+      { sceneId: "7", video, source: "library" },
+      { sceneId: "7", video: other, source: "library" },
+      { sceneId: "7", video: other, source: "page" },
+      { sceneId: "8", video: other, source: "page" },
+      null,
+    ]);
+    // the throwing listener ran (and was logged) every time, without stopping the others
+    assert.equal(errors.length, 7);
+  });
+
+  it("playback() is a fresh copy and ends with the session, before session listeners hear of it", () => {
+    const c = createStashXR();
+    const video = { id: "v" } as unknown as HTMLVideoElement;
+    c.setSession(session, ref);
+    c.setPlayback({ sceneId: "7", video, source: "library" });
+    const p = c.api.playback!()!;
+    p.sceneId = "x";
+    assert.equal(c.api.playback!()!.sceneId, "7");
+    assert.equal(c.api.playback!()!.video, video);
+    const order: string[] = [];
+    c.api.onPlayback!((x) => order.push(`playback ${x ? x.sceneId : "null"}`));
+    c.api.onSession((s) => order.push(`session ${s ? "on" : "off"}`));
+    c.setSession(null, null);
+    assert.equal(c.api.playback!(), null);
+    assert.deepEqual(order, ["playback 7", "session on", "playback null", "session off"]);
+  });
 });

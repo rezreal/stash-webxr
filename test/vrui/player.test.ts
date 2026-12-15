@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { DEFAULT_QUERY } from "../../src/stash/scenes.ts";
 import { VrUi } from "../../src/vrui/controller.ts";
 import { layout, type UiState } from "../../src/vrui/layout.ts";
-import { MAX_PLAYER_MARKERS, SEEK_BAR, VOLUME_BAR, playerLayout, type PlayerView } from "../../src/vrui/playerLayout.ts";
+import { MAX_PLAYER_MARKERS, SEEK_BAR, VOLUME_BAR, playerLayout, statusText, type PlayerView } from "../../src/vrui/playerLayout.ts";
 import { CANVAS_H, CANVAS_W, hitTest, sliderValue, type Action, type PlayerCmd, type Rect, type Widget } from "../../src/vrui/widgets.ts";
 import { fakeSource, tick } from "./fakes.ts";
 
@@ -182,5 +182,14 @@ describe("player in the controller", () => {
     ui.updatePlayer({ timeSec: 151 });
     assert.equal(changes, n + 1);
     assert.equal(ui.state.player?.timeSec, 151);
+  });
+});
+
+describe("statusText", () => {
+  it("shows a playback rate another plugin set, and nothing at 1", () => {
+    assert.ok(!statusText(view()).includes("×"));
+    assert.ok(!statusText(view({ rate: 1 })).includes("×"));
+    assert.ok(statusText(view({ rate: 0.5 })).endsWith("· 0.5×"));
+    assert.ok(statusText(view({ rate: 0.333 })).endsWith("· 0.33×"));
   });
 });

@@ -20,6 +20,15 @@
 // page <video> alone (a dark void in VR, passthrough in AR), and hud() adds a
 // canvas of its own under the video screen. Both are kept here, so they can
 // be asked for before the session runs; the app reads them every frame.
+// HUDs also show while the in-VR player plays a library scene (beside the
+// console there, see play/focus.ts sideHudPlaces).
+//
+// Playback (optional members, feature detected): playback() / onPlayback()
+// say which scene plays in the session and on which <video> element: the
+// in-VR player's own element ("library") or, in focus mode, the page's
+// element that carries the clock ("page"). Generic facts for any consumer
+// that follows playback (a toy, a subtitle track, a stats plugin); the
+// plugin does not know who listens.
 //
 // Pure (no DOM, no three.js): the immersive app drives it through the
 // StashXRControl half.
@@ -76,6 +85,21 @@ export interface HudHandle {
 
 export const HUD_DEFAULT_WIDTH_M = 1.6;
 
+/**
+ * What plays in the session. `video` carries the real clock (currentTime,
+ * paused, ended, seeking, readyState, playbackRate): never a mirror or a
+ * display copy. "library": the in-VR player's own element (this plugin
+ * plays it; a consumer may set its playbackRate). "page": focus mode
+ * showing another plugin's page <video>, which that page already drives.
+ */
+export interface StashXRPlayback {
+  sceneId: string;
+  video: HTMLVideoElement;
+  source: "library" | "page";
+}
+
+export type PlaybackListener = (p: StashXRPlayback | null) => void;
+
 export type SessionListener = (session: XRSession | null) => void;
 export type FrameListener = (frame: XRFrame, refSpace: XRReferenceSpace) => void;
 
@@ -97,8 +121,12 @@ export interface StashXR {
   supports?(): Promise<{ vr: boolean; ar: boolean }>;
   /** show the page's video alone (now, or once a session starts); returns release() */
   focusVideo?(opts: FocusVideoOptions): () => void;
-  /** a canvas shown as a quad under the video screen in focus mode */
+  /** a canvas shown as a quad: under the video screen in focus mode, beside the console in library playback */
   hud?(canvas: HTMLCanvasElement, opts?: HudOptions): HudHandle;
+  /** what plays in the session now (a fresh object per call); null when nothing does or outside a session */
+  playback?(): StashXRPlayback | null;
+  /** cb runs now with playback(), then on every change (scene, element, source; null when it ends); returns unsubscribe */
+  onPlayback?(cb: PlaybackListener): () => void;
 }
 
 /** a HUD as the app sees it */
@@ -131,6 +159,8 @@ export interface StashXRControl {
   huds(): readonly HudEntry[];
   /** a focus request came or went, or a HUD was added or removed; returns unsubscribe */
   onFocusChange(cb: () => void): () => void;
+  /** what plays now (null = nothing); listeners hear only real changes. Cleared with the session. */
+  setPlayback(p: StashXRPlayback | null): void;
 }
 
 export const READY_EVENT = "stashxr:ready";
@@ -153,6 +183,16 @@ export function createStashXR(log: (...a: unknown[]) => void = console.error): S
   let focus: FocusVideoOptions | null = null;
   let huds: HudEntry[] = [];
   const focusListeners = new Set<() => void>();
+  let playback: StashXRPlayback | null = null;
+  const playbackListeners = new Set<PlaybackListener>();
+  const copyPlayback = (p: StashXRPlayback | null): StashXRPlayback | null => (p ? { sceneId: p.sceneId, video: p.video, source: p.source } : null);
+  const setPlayback = (p: StashXRPlayback | null) => {
+    const next = p && session ? copyPlayback(p) : null;
+    const same = next === playback || (next && playback && next.sceneId === playback.sceneId && next.video === playback.video && next.source === playback.source);
+    if (same) return;
+    playback = next;
+    for (const l of [...playbackListeners]) safeCall(l, [copyPlayback(playback)], "playback", log);
+  };
   const focusChanged = () => {
     for (const l of [...focusListeners]) safeCall(l, [], "focus", log);
   };
@@ -254,6 +294,13 @@ export function createStashXR(log: (...a: unknown[]) => void = console.error): S
         },
       };
     },
+    playback: () => copyPlayback(playback),
+    onPlayback(cb) {
+      const entry: PlaybackListener = (p) => cb(p);
+      playbackListeners.add(entry);
+      safeCall(entry, [copyPlayback(playback)], "playback", log);
+      return () => void playbackListeners.delete(entry);
+    },
   };
 
   return {
@@ -261,6 +308,8 @@ export function createStashXR(log: (...a: unknown[]) => void = console.error): S
     setSession(s, r) {
       if (s === session && r === refSpace) return;
       const changed = s !== session;
+      // what played in the old session ended with it (before the session listeners hear of the end)
+      if (changed) setPlayback(null);
       session = s;
       refSpace = s ? r : null;
       if (!s) screenGetter = null;
@@ -282,6 +331,7 @@ export function createStashXR(log: (...a: unknown[]) => void = console.error): S
       focusListeners.add(entry);
       return () => void focusListeners.delete(entry);
     },
+    setPlayback,
   };
 }
 

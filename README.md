@@ -13,10 +13,17 @@ for the Pico browser; any browser with WebXR `immersive-vr` should work.
   *sound on preview* setting is on). Click it and it lifts off the shelf
   and floats beside you,
 - a **console** at desk height. Its menu picks what the shelves show:
-  **Library**, **Continue watching** or **Recently played**. It also has
-  **search**, **sort**, **performer / tag / rating filters** and paging,
+  **Library**, **Continue watching**, **Recently played** or
+  **Performers**. It also has **search**, **sort**, **performer / tag /
+  rating filters** and paging,
+- **Performers** on the shelves: their portraits (cut to head and
+  shoulders), name and scene count when you point at one, searchable by
+  name, sortable (most scenes, name, rating, added, random), with a
+  **Favourites** switch. Click one and the shelves show the library
+  filtered to them,
 - a **scene detail** view on the console with cover, details, **Play**,
-  **Resume** and the scene's **markers** (each starts playback there),
+  **Resume** and the scene's **markers** (each starts playback there); its
+  performers are buttons to their scenes,
 - pointing with the **controller ray** or a **hand pinch**,
 - **Play** plays the scene **inside VR**: on a big screen in the room, in
   3D side by side, or around you for **180° / 360°** (guessed from the file
@@ -72,7 +79,7 @@ bundle) or `./build.sh` for the package source in `dist/`. Every push to
 | | |
 |---|---|
 | point | controller ray, or your hand's ray (hand tracking); resting on a cover plays its preview |
-| click | trigger, or pinch: on a cover to pick it up, on a console button to press it |
+| click | trigger, or pinch: on a cover to pick it up, on a performer to see their scenes, on a console button to press it |
 | back | grip / squeeze (puts the picked cover back) |
 | previous / next page | thumbstick up / down (or left / right), one flick per page, or the console's buttons |
 | room turned wrong | **Re-centre** on the console turns the room to where you are looking |

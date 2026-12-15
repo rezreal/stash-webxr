@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { DEFAULT_QUERY } from "../../src/stash/scenes.ts";
+import { DEFAULT_PERFORMER_QUERY } from "../../src/stash/performers.ts";
 import { VrUi } from "../../src/vrui/controller.ts";
 import { layout, type UiState } from "../../src/vrui/layout.ts";
 import { MAX_PLAYER_MARKERS, SEEK_BAR, VOLUME_BAR, playerLayout, statusText, type PlayerView } from "../../src/vrui/playerLayout.ts";
@@ -89,6 +90,10 @@ describe("player console layout", () => {
     const s: UiState = {
       view: "player",
       previous: "detail",
+      browse: "scenes",
+      pq: { ...DEFAULT_PERFORMER_QUERY },
+      performerList: { status: "idle" },
+      performerNames: {},
       query: { ...DEFAULT_QUERY },
       draftQ: "",
       list: { status: "idle" },

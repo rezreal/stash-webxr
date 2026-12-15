@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { VrUi } from "../../src/vrui/controller.ts";
 import { DEFAULT_QUERY } from "../../src/stash/scenes.ts";
+import { KEY_ENTER } from "../../src/vrui/layout.ts";
 import { fakeSource, tick } from "./fakes.ts";
 
 function make(total = 40, extra: Partial<ConstructorParameters<typeof VrUi>[0]> = {}) {
@@ -205,4 +206,77 @@ describe("VR library controller", () => {
     ui.act({ type: "view", view: "info" });
     assert.notEqual(ui.widgets(), a);
   });
+
+  it("the Performers list: loads on first open, pages, searches, sorts and filters favourites on its own", async () => {
+    const { ui, f } = make(30);
+    ui.start();
+    await tick();
+    ui.act({ type: "performers" });
+    assert.equal(ui.state.browse, "performers");
+    await tick();
+    assert.equal(ui.state.performerList.status, "ready");
+    assert.equal(f.performerQueries.length, 1);
+    ui.page(1);
+    await tick();
+    assert.equal(f.performerQueries.at(-1)!.page, 2);
+    assert.equal(ui.state.query.page, 1, "the scenes' page is untouched");
+    ui.page(5);
+    await tick();
+    assert.equal(ui.state.pq.page, 3, "30 performers, 12 a page: 3 pages");
+    ui.act({ type: "view", view: "search" });
+    for (const k of "ann") ui.act({ type: "key", key: k });
+    ui.act({ type: "key", key: KEY_ENTER });
+    await tick();
+    assert.equal(f.performerQueries.at(-1)!.q, "ann");
+    assert.equal(f.performerQueries.at(-1)!.page, 1);
+    assert.equal(ui.state.query.q, "", "the scenes' search is untouched");
+    ui.act({ type: "sort" });
+    await tick();
+    assert.equal(f.performerQueries.at(-1)!.sort, "name");
+    ui.act({ type: "favorites" });
+    await tick();
+    assert.equal(f.performerQueries.at(-1)!.favorites, true);
+    // back to a scene list and again: no reload of the performers
+    const n = f.performerQueries.length;
+    ui.act({ type: "shelf", shelf: "library" });
+    assert.equal(ui.state.browse, "scenes");
+    ui.act({ type: "performers" });
+    await tick();
+    assert.equal(f.performerQueries.length, n);
+  });
+
+  it("picking a performer shows the library filtered to them alone, named in the summary", async () => {
+    const { ui, f } = make(30);
+    ui.start();
+    await tick();
+    ui.act({ type: "toggleTag", tag: { id: "t1", name: "Beach", count: 5 } });
+    ui.act({ type: "performers" });
+    await tick();
+    ui.act({ type: "showPerformer", performer: { id: "77", name: "Zoe" } });
+    assert.equal(ui.state.browse, "scenes");
+    assert.equal(ui.state.view, "home");
+    await tick();
+    const q = f.queries.at(-1)!;
+    assert.deepEqual([q.shelf, q.performerIds, q.tagIds, q.q, q.page], ["library", ["77"], [], "", 1]);
+    const texts = ui.widgets().filter((w) => w.kind === "text").map((w) => (w as { text: string }).text);
+    assert.ok(texts.includes("Zoe"), "the summary names them");
+  });
+
+  it("a performer in a scene's details is a button to their scenes", async () => {
+    const { ui, f } = make(30);
+    ui.start();
+    await tick();
+    ui.act({ type: "open", sceneId: "3" });
+    await tick();
+    // the fake scene has no performers; give it one through the source
+    f.source.findScene = async (id) => ({ ...(await fakeSource().source.findScene(id))!, performers: [{ id: "p9", name: "Nina" }] });
+    ui.act({ type: "open", sceneId: "3" });
+    await tick();
+    const chip = ui.widgets().find((w) => w.kind === "chip" && w.label === "Nina");
+    assert.ok(chip && "action" in chip);
+    ui.act(chip.action);
+    await tick();
+    assert.deepEqual(f.queries.at(-1)!.performerIds, ["p9"]);
+  });
 });
+

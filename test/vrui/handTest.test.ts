@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { HandTestLog, buttonsText, eventLine, handTestLayout, pinchText, type HandSample } from "../../src/vrui/handTest.ts";
 import { layout } from "../../src/vrui/layout.ts";
 import { DEFAULT_QUERY } from "../../src/stash/scenes.ts";
+import { DEFAULT_PERFORMER_QUERY } from "../../src/stash/performers.ts";
 import { VrUi } from "../../src/vrui/controller.ts";
 import { CANVAS_H, CANVAS_W, hitTest, type Widget } from "../../src/vrui/widgets.ts";
 import { fakeSource } from "./fakes.ts";
@@ -113,6 +114,10 @@ describe("hand test view", () => {
     const st = {
       view: "home" as const,
       previous: "home" as const,
+      browse: "scenes" as const,
+      pq: { ...DEFAULT_PERFORMER_QUERY },
+      performerList: { status: "idle" as const },
+      performerNames: {},
       query: { ...DEFAULT_QUERY },
       draftQ: "",
       list: { status: "idle" as const },

@@ -124,7 +124,7 @@ export function cellRect(cell: number): { x: number; y: number; w: number; h: nu
  * Source crop for a screenshot: cover-fit to 16:9. Side-by-side VR frames
  * (aspect >= 1.95: 2:1 for 180°, 32:9 for flat SBS) show only the left eye.
  */
-export function coverCrop(w: number, h: number): { sx: number; sy: number; sw: number; sh: number } {
+export function coverCrop(w: number, h: number, focusY = 0.5): { sx: number; sy: number; sw: number; sh: number } {
   const x0 = 0;
   let ww = w;
   if (w / h >= 1.95) ww = w / 2;
@@ -134,5 +134,7 @@ export function coverCrop(w: number, h: number): { sx: number; sy: number; sw: n
     return { sx: x0 + (ww - sw) / 2, sy: 0, sw, sh: h };
   }
   const sh = ww / target;
-  return { sx: x0, sy: (h - sh) / 2, sw: ww, sh };
+  // centred on focusY, kept inside the image
+  const sy = Math.min(h - sh, Math.max(0, h * focusY - sh / 2));
+  return { sx: x0, sy, sw: ww, sh };
 }

@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { DEFAULT_QUERY } from "../../src/stash/scenes.ts";
+import { DEFAULT_PERFORMER_QUERY } from "../../src/stash/performers.ts";
 import { KEY_ROWS, layout, shelfLabel, type UiState } from "../../src/vrui/layout.ts";
 import { CANVAS_H, CANVAS_W, hitTest, uvToCanvas, type Rect, type Widget } from "../../src/vrui/widgets.ts";
 import { detail, summary } from "./fakes.ts";
@@ -9,6 +10,10 @@ function state(p: Partial<UiState> = {}): UiState {
   return {
     view: "home",
     previous: "home",
+    browse: "scenes",
+    pq: { ...DEFAULT_PERFORMER_QUERY },
+    performerList: { status: "idle" },
+    performerNames: {},
     query: { ...DEFAULT_QUERY },
     draftQ: "",
     list: { status: "ready", value: { count: 30, scenes: Array.from({ length: 12 }, (_, i) => summary(i + 1)) } },

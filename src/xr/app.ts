@@ -35,6 +35,7 @@ import { createWorld } from "./world.ts";
 import { domProbe, paletteFor } from "../theme/read.ts";
 import { publicPalette } from "../theme/public.ts";
 import { Shelves, type CardHit } from "./shelves.ts";
+import { performerCard, sceneCard } from "../room/cards.ts";
 import { capacity } from "../room/shelfLayout.ts";
 import type { HudEntry, StashXRScreen } from "../contract.ts";
 import { FocusScreen } from "./focus.ts";
@@ -628,9 +629,12 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
     ui.act(w.action, w.kind === "slider" && px ? sliderValue(w.rect, px.x) : undefined);
   };
 
-  const pickCard = (card: CardHit) => {
-    ui.act({ type: "open", sceneId: card.scene.id });
-    shelves.pick(card.slot, card.scene);
+  const pickCard = (hit: CardHit) => {
+    const c = hit.card;
+    // a performer: the library, filtered to them (the cards change under you)
+    if (c.kind === "performer") return ui.act({ type: "showPerformer", performer: { id: c.id, name: c.title.replace(/^♥ /, "") } });
+    ui.act({ type: "open", sceneId: c.id });
+    shelves.pick(hit.slot, c);
   };
 
   // --- hand test: joint dots, click markers, the event log ----------------
@@ -666,7 +670,7 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
   };
   const targetText = (hit: Hit | null): string => {
     if (!hit) return "nothing";
-    if (hit.card) return `cover: ${hit.card.scene.title}`;
+    if (hit.card) return `${hit.card.card.kind === "performer" ? "performer" : "cover"}: ${hit.card.card.title}`;
     if (hit.hud) return "HUD";
     const w = hit.widget;
     if (w && (w.kind === "button" || w.kind === "chip")) return `console: ${w.label}`;
@@ -761,8 +765,13 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
   let lastSec = 0;
   const updateShelves = () => {
     const st = ui.state;
-    const list = listValue(st.list);
-    shelves.setBay("library", st.list.status === "ready" ? list!.scenes : st.list.status === "error" ? [] : null, shelfLabel(st, libraryPerPage));
+    if (st.browse === "performers") {
+      const l = st.performerList;
+      shelves.setBay("library", l.status === "ready" ? l.value.performers.map(performerCard) : l.status === "error" ? [] : null, shelfLabel(st, libraryPerPage));
+    } else {
+      const list = listValue(st.list);
+      shelves.setBay("library", st.list.status === "ready" ? list!.scenes.map(sceneCard) : st.list.status === "error" ? [] : null, shelfLabel(st, libraryPerPage));
+    }
     // the picked cover goes back when the details close
     if (ui.openSceneId() === null || ui.openSceneId() !== shelves.pickedSceneId()) shelves.release();
   };
@@ -865,7 +874,7 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
         p.ray.scale.z = 6;
       }
       const card = hit?.card ?? null;
-      if (hit?.widget !== p.hovered || card?.scene.id !== p.card?.scene.id) {
+      if (hit?.widget !== p.hovered || card?.card !== p.card?.card) {
         if (hit?.widget || card) pulse(p.source);
       }
       p.hovered = hit?.widget;

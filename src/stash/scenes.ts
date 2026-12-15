@@ -4,6 +4,7 @@
 // GraphQL variables mapping is pure and tested; the fetches go through
 // graphql.ts (plain fetch, same origin, stash's session cookie).
 import { graphqlRequest, type GraphQLOptions } from "./graphql.ts";
+import { findPerformers, type PerformerPage, type PerformerQuery } from "./performers.ts";
 
 export type SortKey = "date" | "created_at" | "rating" | "last_played_at" | "play_count" | "title" | "random";
 
@@ -242,6 +243,8 @@ export interface SceneSource {
   findScene(id: string): Promise<SceneDetail | null>;
   topTags(): Promise<NamedCount[]>;
   topPerformers(): Promise<NamedCount[]>;
+  /** a page of performers for the Performers list */
+  findPerformers(query: PerformerQuery, perPage: number): Promise<PerformerPage>;
   /** whether stash's UI plays preview sound; false when unknown */
   previewSound(): Promise<boolean>;
   /** the in-VR player's fallbacks when the direct stream does not play */
@@ -272,6 +275,9 @@ export function stashSceneSource(opts: GraphQLOptions = {}): SceneSource {
     async topPerformers() {
       const data = await graphqlRequest<{ findPerformers: { performers: (Named & { scene_count?: number })[] } }>(TOP_PERFORMERS, { filter: top }, opts);
       return data.findPerformers.performers.map((p) => ({ id: String(p.id), name: p.name, count: p.scene_count ?? 0 }));
+    },
+    findPerformers(query, perPage) {
+      return findPerformers(query, perPage, opts);
     },
     async previewSound() {
       const data = await graphqlRequest<{ configuration?: { interface?: { soundOnPreview?: boolean | null } } }>(PREVIEW_SOUND, {}, opts);

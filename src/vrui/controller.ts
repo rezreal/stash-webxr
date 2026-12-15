@@ -3,8 +3,10 @@
 // thumbstick, squeeze), state and console widgets out, data from a
 // SceneSource. The shelves show one page of one list, picked in the console
 // menu: the library, Continue watching or Recently played, narrowed by
-// search and filters. Tested with a fake source.
-import { DEFAULT_QUERY, SORT_ORDER, type SceneDetail, type SceneQuery, type SceneSource } from "../stash/scenes.ts";
+// search and filters; or the performers, by search and favourites, where
+// picking one shows the library filtered to them. Tested with a fake source.
+import { DEFAULT_QUERY, SORT_ORDER, type Named, type SceneDetail, type SceneQuery, type SceneSource } from "../stash/scenes.ts";
+import { DEFAULT_PERFORMER_QUERY, PERFORMER_SORT_ORDER, type PerformerQuery } from "../stash/performers.ts";
 import type { CapabilityRow } from "../xr/capabilities.ts";
 import { KEY_BACKSPACE, KEY_CLEAR, KEY_ENTER, layout, pageCount, type UiState } from "./layout.ts";
 import type { Loadable, ListPage } from "./layout.ts";
@@ -53,6 +55,7 @@ export class VrUi {
   private readonly o: VrUiOptions;
   private widgetsCache: Widget[] | null = null;
   private listToken = 0;
+  private performerToken = 0;
   private detailToken = 0;
   private disposed = false;
 
@@ -61,6 +64,10 @@ export class VrUi {
     const query = { ...(o.initialQuery ?? DEFAULT_QUERY) };
     this.state = {
       view: "home",
+      browse: "scenes",
+      pq: { ...DEFAULT_PERFORMER_QUERY },
+      performerList: { status: "idle" },
+      performerNames: {},
       previous: "home",
       query,
       draftQ: query.q,
@@ -119,6 +126,39 @@ export class VrUi {
     if (resetPage && patch.page === undefined) query.page = 1;
     this.set({ query });
     void this.loadList();
+  }
+
+  private setPerformerQuery(patch: Partial<PerformerQuery>, resetPage = true): void {
+    const pq = { ...this.state.pq, ...patch };
+    if (resetPage && patch.page === undefined) pq.page = 1;
+    this.set({ pq });
+    void this.loadPerformers();
+  }
+
+  async loadPerformers(): Promise<void> {
+    const token = ++this.performerToken;
+    const prev = "value" in this.state.performerList ? this.state.performerList.value : undefined;
+    this.set({ performerList: { status: "loading", value: prev } });
+    try {
+      const value = await this.o.source.findPerformers(this.state.pq, this.o.perPage);
+      if (token !== this.performerToken) return;
+      const pages = pageCount(value.count, this.o.perPage);
+      if (value.count > 0 && this.state.pq.page > pages) {
+        this.set({ pq: { ...this.state.pq, page: pages } });
+        return this.loadPerformers();
+      }
+      this.set({ performerList: { status: "ready", value } });
+    } catch (err) {
+      if (token !== this.performerToken) return;
+      this.set({ performerList: { status: "error", error: errorText(err) } });
+    }
+  }
+
+  /** the library, filtered to this performer alone (other filters and the search cleared) */
+  private showPerformer(p: Named): void {
+    this.openId = null;
+    this.set({ view: "home", previous: "home", browse: "scenes", performerNames: { ...this.state.performerNames, [p.id]: p.name }, list: { status: "idle" } });
+    this.setQuery({ shelf: "library", q: "", tagIds: [], performerIds: [p.id], minRating: 0 });
   }
 
   async loadList(): Promise<void> {
@@ -200,7 +240,7 @@ export class VrUi {
   act(a: Action, value?: number): void {
     switch (a.type) {
       case "view":
-        if (a.view === "search") this.set({ draftQ: this.state.query.q });
+        if (a.view === "search") this.set({ draftQ: this.state.browse === "performers" ? this.state.pq.q : this.state.query.q });
         if (a.view === "filters") {
           void this.loadNamed("tags");
           void this.loadNamed("performers");
@@ -228,8 +268,18 @@ export class VrUi {
       case "page":
         this.page(a.delta);
         return;
+      case "performers":
+        this.set({ view: "home", previous: "home", browse: "performers" });
+        if (this.state.performerList.status === "idle") void this.loadPerformers();
+        return;
+      case "showPerformer":
+        this.showPerformer(a.performer);
+        return;
+      case "favorites":
+        this.setPerformerQuery({ favorites: !this.state.pq.favorites });
+        return;
       case "shelf":
-        this.set({ view: "home", previous: "home" });
+        this.set({ view: "home", previous: "home", browse: "scenes" });
         if (a.shelf !== this.state.query.shelf) {
           // another list starts on its page 1; the console says Loading… until it arrives
           this.set({ list: { status: "idle" } });
@@ -237,6 +287,14 @@ export class VrUi {
         }
         return;
       case "sort": {
+        if (this.state.browse === "performers") {
+          const i = PERFORMER_SORT_ORDER.indexOf(this.state.pq.sort);
+          const sort = PERFORMER_SORT_ORDER[(i + 1) % PERFORMER_SORT_ORDER.length]!;
+          const patch: Partial<PerformerQuery> = { sort };
+          if (sort === "random") patch.randomSeed = Math.floor((this.o.random ?? Math.random)() * 1e8) + 1;
+          this.setPerformerQuery(patch);
+          return;
+        }
         const i = SORT_ORDER.indexOf(this.state.query.sort);
         const sort = SORT_ORDER[(i + 1) % SORT_ORDER.length]!;
         const patch: Partial<SceneQuery> = { sort };
@@ -268,7 +326,8 @@ export class VrUi {
         this.back();
         return;
       case "retry":
-        void this.loadList();
+        if (this.state.browse === "performers") void this.loadPerformers();
+        else void this.loadList();
         return;
       case "recenter":
         this.o.onRecenter();
@@ -289,12 +348,20 @@ export class VrUi {
     else if (k === KEY_ENTER) {
       const q = d.trim();
       this.set({ view: "home", previous: "home" });
-      this.setQuery({ q });
+      if (this.state.browse === "performers") this.setPerformerQuery({ q });
+      else this.setQuery({ q });
     } else if (d.length < MAX_QUERY) this.set({ draftQ: d + k });
   }
 
   /** thumbstick / Previous / Next: the shelves' page, from any view */
   page(delta: number): void {
+    if (this.state.browse === "performers") {
+      const v = "value" in this.state.performerList ? this.state.performerList.value : undefined;
+      const pages = v ? pageCount(v.count, this.o.perPage) : 1;
+      const page = Math.min(pages, Math.max(1, this.state.pq.page + delta));
+      if (page !== this.state.pq.page) this.setPerformerQuery({ page }, false);
+      return;
+    }
     const value = "value" in this.state.list ? this.state.list.value : undefined;
     const pages = value ? pageCount(value.count, this.o.perPage) : 1;
     const page = Math.min(pages, Math.max(1, this.state.query.page + delta));

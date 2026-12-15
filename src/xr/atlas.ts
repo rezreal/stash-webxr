@@ -64,10 +64,14 @@ export class CoverAtlas {
     return this.ctx.canvas;
   }
 
-  /** shows `url` in `cell` (null: an empty card) */
-  set(cell: number, url: string | null): void {
-    if (this.want.get(cell) === url) return;
+  /** where each cell's crop centres (portraits: near the top) */
+  private readonly focus = new Map<number, number>();
+
+  /** shows `url` in `cell` (null: an empty card), cropped about focusY */
+  set(cell: number, url: string | null, focusY = 0.5): void {
+    if (this.want.get(cell) === url && this.focus.get(cell) === focusY) return;
     this.want.set(cell, url);
+    this.focus.set(cell, focusY);
     const r = cellRect(cell);
     this.ctx.fillStyle = this.empty;
     this.ctx.fillRect(r.x, r.y, r.w, r.h);
@@ -102,7 +106,7 @@ export class CoverAtlas {
     const w = "naturalWidth" in src ? src.naturalWidth : src.width;
     const h = "naturalHeight" in src ? src.naturalHeight : src.height;
     if (!w || !h) return;
-    const c = coverCrop(w, h);
+    const c = coverCrop(w, h, this.focus.get(cell) ?? 0.5);
     const r = cellRect(cell);
     this.ctx.drawImage(src, c.sx, c.sy, c.sw, c.sh, r.x, r.y, CELL_W, CELL_H);
     this.dirty = true;

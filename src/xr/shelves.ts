@@ -28,7 +28,7 @@ import {
   type BayId,
   type Slot,
 } from "../room/shelfLayout.ts";
-import { formatDuration, stars, type SceneSummary } from "../stash/scenes.ts";
+import { sameCard, type ShelfCard } from "../room/cards.ts";
 import { CoverAtlas } from "./atlas.ts";
 import { PreviewPlayer } from "./preview.ts";
 import { CLINICAL, type RoomColors, type XRPalette } from "../theme/palette.ts";
@@ -59,7 +59,7 @@ const FONT = `system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
 
 export interface CardHit {
   slot: Slot;
-  scene: SceneSummary;
+  card: ShelfCard;
   distance: number;
   point: THREE.Vector3;
 }
@@ -68,7 +68,7 @@ export class Shelves {
   readonly group = new THREE.Group();
   private readonly atlas: CoverAtlas;
   private readonly slots = allSlots();
-  private readonly scenes: (SceneSummary | null)[] = this.slots.map(() => null);
+  private readonly items: (ShelfCard | null)[] = this.slots.map(() => null);
   private readonly appearAt: number[] = this.slots.map(() => 0);
   private readonly cards: THREE.InstancedMesh;
   private readonly frames: THREE.InstancedMesh;
@@ -251,21 +251,21 @@ export class Shelves {
     l.tex.needsUpdate = true;
   }
 
-  /** what a bay shows; null = still loading (cards stay as they are) */
-  setBay(id: BayId, scenes: SceneSummary[] | null, label?: string): void {
+  /** what a bay shows (scene covers or performer portraits); null = still loading (cards stay as they are) */
+  setBay(id: BayId, cards: ShelfCard[] | null, label?: string): void {
     if (label !== undefined) this.setLabel(id, label);
-    if (!scenes) return;
+    if (!cards) return;
     // a short list stands in the middle of the wall, not at its left end
     const b = bay(id);
-    const shift = centredShift(b.cols, Math.min(scenes.length, capacity(id)));
+    const shift = centredShift(b.cols, Math.min(cards.length, capacity(id)));
     this.slots.forEach((s, i) => {
       if (s.bay !== id) return;
       const k = s.index - shift;
-      const scene = k >= 0 ? scenes[k] ?? null : null;
-      const prev = this.scenes[i];
-      if (prev?.id === scene?.id && prev?.screenshot === scene?.screenshot) return;
-      this.scenes[i] = scene;
-      this.atlas.set(s.cell, scene?.screenshot ?? null);
+      const card = k >= 0 ? cards[k] ?? null : null;
+      const prev = this.items[i];
+      if (sameCard(prev, card)) return;
+      this.items[i] = card;
+      this.atlas.set(s.cell, card?.image ?? null, card?.focusY);
       // a wave along the shelf as a new page arrives
       this.appearAt[i] = this.now + (s.index % b.cols) * 0.018 + Math.floor(s.index / b.cols) * 0.04;
     });
@@ -276,18 +276,18 @@ export class Shelves {
     const hit = raycaster.intersectObject(this.cards, false)[0];
     if (!hit || hit.instanceId === undefined) return null;
     const i = hit.instanceId;
-    const scene = this.scenes[i];
-    if (!scene || i === this.heroSlot) return null;
-    return { slot: this.slots[i]!, scene, distance: hit.distance, point: hit.point };
+    const card = this.items[i];
+    if (!card || i === this.heroSlot) return null;
+    return { slot: this.slots[i]!, card, distance: hit.distance, point: hit.point };
   }
 
   setHovered(hit: CardHit | null): void {
     const i = hit ? this.slots.indexOf(hit.slot) : -1;
-    const id = hit?.scene.id ?? null;
+    const id = hit ? `${hit.card.kind}:${hit.card.id}` : null;
     if (i === this.hovered && id === this.hoveredId) return;
     this.hovered = i;
     this.hoveredId = id;
-    this.preview.target(i >= 0 && hit ? i : null, hit?.scene.preview ?? null);
+    this.preview.target(i >= 0 && hit?.card.preview ? i : null, hit?.card.preview ?? null);
     if (i < 0 || !hit) {
       this.hover.mesh.visible = false;
       return;
@@ -309,11 +309,11 @@ export class Shelves {
     ctx.textBaseline = "middle";
     ctx.textAlign = "left";
     ctx.font = `600 46px ${FONT}`;
-    const meta = [formatDuration(hit.scene.durationSec), stars(hit.scene.rating100)].filter(Boolean).join("  ");
+    const meta = hit.card.meta;
     ctx.font = `36px ${FONT}`;
     const metaW = meta ? ctx.measureText(meta).width + 30 : 0;
     ctx.font = `600 46px ${FONT}`;
-    let title = hit.scene.title;
+    let title = hit.card.title;
     while (title.length > 1 && ctx.measureText(title).width > 960 - metaW) title = title.slice(0, -2) + "…";
     ctx.fillText(title, 32, 66);
     if (meta) {
@@ -330,7 +330,7 @@ export class Shelves {
   }
 
   /** the cover flies off the shelf to you */
-  pick(slot: Slot, scene: SceneSummary): void {
+  pick(slot: Slot, card: ShelfCard): void {
     const i = this.slots.indexOf(slot);
     if (i < 0) return;
     this.heroSlot = i;
@@ -341,7 +341,7 @@ export class Shelves {
     this.heroState = "out";
     this.heroT = 0;
     this.drawHeroFromAtlas();
-    this.loadHeroFull(scene.screenshot);
+    this.loadHeroFull(card.image, card.focusY);
     this.hero.mesh.visible = true;
   }
 
@@ -353,7 +353,8 @@ export class Shelves {
   }
 
   pickedSceneId(): string | null {
-    return this.heroSlot >= 0 && this.heroState !== "back" ? this.scenes[this.heroSlot]?.id ?? null : null;
+    const c = this.heroSlot >= 0 && this.heroState !== "back" ? this.items[this.heroSlot] : null;
+    return c?.kind === "scene" ? c.id : null;
   }
 
   private drawHeroFromAtlas(): void {
@@ -363,7 +364,7 @@ export class Shelves {
     this.hero.tex.needsUpdate = true;
   }
 
-  private loadHeroFull(url: string | null): void {
+  private loadHeroFull(url: string | null, focusY = 0.5): void {
     this.heroAbort?.abort();
     if (!url) return;
     const ac = new AbortController();
@@ -374,7 +375,7 @@ export class Shelves {
       .then((b) => createImageBitmap(b))
       .then((bmp) => {
         if (ac.signal.aborted || slot !== this.heroSlot) return bmp.close();
-        const c = coverCrop(bmp.width, bmp.height);
+        const c = coverCrop(bmp.width, bmp.height, focusY);
         this.hero.ctx.drawImage(bmp, c.sx, c.sy, c.sw, c.sh, 0, 0, 1024, 576);
         this.hero.tex.needsUpdate = true;
         bmp.close();
@@ -398,7 +399,7 @@ export class Shelves {
     const m = this.tmp.m;
     for (let i = 0; i < this.slots.length; i++) {
       let scale = 0;
-      if (this.scenes[i] && i !== this.heroSlot) {
+      if (this.items[i] && i !== this.heroSlot) {
         const t = Math.min(1, Math.max(0, (this.now - this.appearAt[i]!) / 0.22));
         scale = t <= 0 ? 0 : (0.6 + 0.4 * easeInOut(t)) * (i === this.hovered ? 1.07 : 1);
       }

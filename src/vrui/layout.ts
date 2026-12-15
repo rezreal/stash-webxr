@@ -10,6 +10,7 @@ import {
   type SceneSummary,
   type Shelf,
 } from "../stash/scenes.ts";
+import { PERFORMER_SORT_LABELS, type PerformerPage, type PerformerQuery } from "../stash/performers.ts";
 import { CANVAS_H, CANVAS_W, type Action, type Rect, type View, type Widget } from "./widgets.ts";
 import { playerLayout, type PlayerView } from "./playerLayout.ts";
 import { handTestLayout, type HandTestView } from "./handTest.ts";
@@ -25,8 +26,17 @@ export interface ListPage {
   scenes: SceneSummary[];
 }
 
+/** what the shelves show: scenes (one of the lists) or performers */
+export type Browse = "scenes" | "performers";
+
 export interface UiState {
   view: View;
+  browse: Browse;
+  /** the Performers list: search, sort, favourites, page */
+  pq: PerformerQuery;
+  performerList: Loadable<PerformerPage>;
+  /** names of performers picked from a card or a scene, for the filter summary */
+  performerNames: Record<string, string>;
   /** where Back from detail / filters / search / info / hands goes */
   previous: View;
   /** what the shelves show: list (library / continue / recent), search, sort, filters, page */
@@ -75,11 +85,19 @@ function sidebar(s: UiState): Widget[] {
     y += h + 14;
   };
   const home = s.view === "home";
-  for (const shelf of ["library", "continue", "recent"] as const) add(SHELF_LABELS[shelf], { type: "shelf", shelf }, home && s.query.shelf === shelf);
+  const scenes = s.browse === "scenes";
+  for (const shelf of ["library", "continue", "recent"] as const) add(SHELF_LABELS[shelf], { type: "shelf", shelf }, home && scenes && s.query.shelf === shelf);
+  add("Performers", { type: "performers" }, home && !scenes);
   y += 20;
-  add(s.query.q ? `Search: ${s.query.q}` : "Search…", { type: "view", view: "search" }, s.view === "search");
+  const q = scenes ? s.query.q : s.pq.q;
+  add(q ? `Search: ${q}` : "Search…", { type: "view", view: "search" }, s.view === "search");
   const n = filterCount(s.query);
-  add(n ? `Filters (${n})` : "Filters…", { type: "view", view: "filters" }, s.view === "filters");
+  // filters narrow scenes; the Performers list has its own Favourites switch
+  if (scenes) add(n ? `Filters (${n})` : "Filters…", { type: "view", view: "filters" }, s.view === "filters");
+  else {
+    out.push({ kind: "button", rect: r(PAD, y, SIDE_W, h), label: "Filters…", action: { type: "view", view: "filters" }, disabled: true });
+    y += h + 14;
+  }
   y = CANVAS_H - 32 - 4 * h - 3 * 14;
   add("Re-centre", { type: "recenter" });
   add("XR info", { type: "view", view: "info" }, s.view === "info");
@@ -88,10 +106,10 @@ function sidebar(s: UiState): Widget[] {
   return out;
 }
 
-function summaryLine(q: SceneQuery, tagNames: Map<string, string>, perfNames: Map<string, string>): string {
+function summaryLine(q: SceneQuery, tagNames: Map<string, string>, perfNames: Map<string, string>, picked: Record<string, string> = {}): string {
   const parts: string[] = [];
   if (q.q.trim()) parts.push(`“${q.q.trim()}”`);
-  for (const id of q.performerIds) parts.push(perfNames.get(id) ?? `performer ${id}`);
+  for (const id of q.performerIds) parts.push(perfNames.get(id) ?? picked[id] ?? `performer ${id}`);
   for (const id of q.tagIds) parts.push(`#${tagNames.get(id) ?? id}`);
   if (q.minRating > 0) parts.push(`★${q.minRating / 20}+`);
   return parts.join(" · ");
@@ -106,6 +124,7 @@ export const SHELF_LABELS: Record<Shelf, string> = { library: "Library", continu
 
 /** the sign over the shelves: which list, search, page */
 export function shelfLabel(s: UiState, perPage: number): string {
+  if (s.browse === "performers") return performerShelfLabel(s, perPage);
   const q = s.query.q.trim();
   const name = SHELF_LABELS[s.query.shelf].toUpperCase() + (q ? ` · “${q.length > 24 ? q.slice(0, 23) + "…" : q}”` : "");
   const v = "value" in s.list ? s.list.value : undefined;
@@ -116,14 +135,67 @@ export function shelfLabel(s: UiState, perPage: number): string {
   return pages > 1 ? `${name} · PAGE ${Math.min(s.query.page, pages)} / ${pages}` : name;
 }
 
+function performerShelfLabel(s: UiState, perPage: number): string {
+  const q = s.pq.q.trim();
+  const name = (s.pq.favorites ? "FAVOURITE PERFORMERS" : "PERFORMERS") + (q ? ` · “${q.length > 24 ? q.slice(0, 23) + "…" : q}”` : "");
+  const l = s.performerList;
+  const v = "value" in l ? l.value : undefined;
+  if (l.status === "error") return `${name} · COULD NOT LOAD`;
+  if (!v) return name;
+  if (v.count === 0) return `${name} · ${q || s.pq.favorites ? "NO MATCHES" : "NOTHING YET"}`;
+  const pages = pageCount(v.count, perPage);
+  return pages > 1 ? `${name} · PAGE ${Math.min(s.pq.page, pages)} / ${pages}` : name;
+}
+
+/** the page buttons and the status between them */
+function pager(out: Widget[], status: string, error: boolean, page: number, pages: number): void {
+  out.push({ kind: "button", rect: r(X0, 230, 440, 130), label: "◀ Previous page", action: { type: "page", delta: -1 }, disabled: page <= 1 });
+  out.push({ kind: "text", rect: r(X0 + 460, 230, CW - 920, 130), text: status, size: 44, tone: error ? "error" : "text", align: "center", bold: true });
+  out.push({ kind: "button", rect: r(X1 - 440, 230, 440, 130), label: "Next page ▶", action: { type: "page", delta: 1 }, disabled: page >= pages });
+}
+
+function performersHome(s: UiState, o: LayoutOptions): Widget[] {
+  const out: Widget[] = [];
+  const l = s.performerList;
+  const value = "value" in l ? l.value : undefined;
+  const count = value?.count;
+  const title = "Performers" + (count === undefined ? "" : ` · ${count.toLocaleString("en-US")}`);
+  out.push({ kind: "text", rect: r(X0, 28, CW - 700, 64), text: title, size: 46, bold: true });
+  const q = s.pq.q.trim();
+  const summary = [q ? `“${q}”` : "", s.pq.favorites ? "Favourites only" : ""].filter(Boolean).join(" · ");
+  out.push({ kind: "text", rect: r(X0, 94, CW - 700, 44), text: summary || "All performers", size: 30, tone: "muted" });
+  out.push({ kind: "button", rect: r(X1 - 680, 32, 340, 72), label: "♥ Favourites", action: { type: "favorites" }, active: s.pq.favorites });
+  out.push({ kind: "button", rect: r(X1 - 320, 32, 320, 72), label: `Sort: ${PERFORMER_SORT_LABELS[s.pq.sort]}`, action: { type: "sort" } });
+  const pages = value ? pageCount(value.count, o.perPage) : 1;
+  const page = Math.min(s.pq.page, pages);
+  const status =
+    l.status === "error"
+      ? `Could not load performers: ${l.error}`
+      : l.status === "loading" || !value
+        ? "Loading…"
+        : value.count === 0
+          ? "No performers match."
+          : `Page ${page} of ${pages}`;
+  pager(out, status, l.status === "error", page, pages);
+  if (l.status === "error") out.push({ kind: "button", rect: r(X0 + CW / 2 - 140, 380, 280, 80), label: "Retry", action: { type: "retry" } });
+  const hints = [
+    "Point at a performer to see their name and how many scenes they are in.",
+    "Click (trigger or pinch) to see their scenes in the library.",
+    "The thumbstick turns pages. Search finds performers by name.",
+  ];
+  hints.forEach((t, i) => out.push({ kind: "text", rect: r(X0, 560 + i * 64, CW, 56), text: t, size: 32 }));
+  return out;
+}
+
 function home(s: UiState, o: LayoutOptions): Widget[] {
+  if (s.browse === "performers") return performersHome(s, o);
   const out: Widget[] = [];
   const list = s.list;
   const value = "value" in list ? list.value : undefined;
   const count = value?.count;
   const title = SHELF_LABELS[s.query.shelf] + (count === undefined ? "" : ` · ${count.toLocaleString("en-US")} scene${count === 1 ? "" : "s"}`);
   out.push({ kind: "text", rect: r(X0, 28, CW - 340, 64), text: title, size: 46, bold: true });
-  const summary = summaryLine(s.query, names(s.tags), names(s.performers));
+  const summary = summaryLine(s.query, names(s.tags), names(s.performers), s.performerNames);
   out.push({ kind: "text", rect: r(X0, 94, CW - 340, 44), text: summary || "All scenes", size: 30, tone: "muted" });
   // Continue watching / Recently played are always newest-played first
   if (s.query.shelf === "library") out.push({ kind: "button", rect: r(X1 - 320, 32, 320, 72), label: `Sort: ${SORT_LABELS[s.query.sort]}`, action: { type: "sort" } });
@@ -138,9 +210,7 @@ function home(s: UiState, o: LayoutOptions): Widget[] {
         : value.count === 0
           ? "No scenes match."
           : `Page ${page} of ${pages}`;
-  out.push({ kind: "button", rect: r(X0, 230, 440, 130), label: "◀ Previous page", action: { type: "page", delta: -1 }, disabled: page <= 1 });
-  out.push({ kind: "text", rect: r(X0 + 460, 230, CW - 920, 130), text: status, size: 44, tone: list.status === "error" ? "error" : "text", align: "center", bold: true });
-  out.push({ kind: "button", rect: r(X1 - 440, 230, 440, 130), label: "Next page ▶", action: { type: "page", delta: 1 }, disabled: page >= pages });
+  pager(out, status, list.status === "error", page, pages);
   if (list.status === "error") out.push({ kind: "button", rect: r(X0 + CW / 2 - 140, 380, 280, 80), label: "Retry", action: { type: "retry" } });
 
   const hints = [
@@ -188,7 +258,24 @@ function detail(s: UiState): Widget[] {
   line([scene.date ?? "", formatDuration(scene.durationSec), res].filter(Boolean).join(" · "), 32, 1, "muted");
   line(stars(scene.rating100), 36);
   line(scene.studio ? `Studio: ${scene.studio}` : "", 30);
-  line(scene.performers.length ? scene.performers.map((p) => p.name).join(", ") : "", 32, 2);
+  // performers as buttons: each shows the library filtered to them
+  if (scene.performers.length) {
+    let x = rx;
+    let rows = 0;
+    const ch = 60;
+    for (const p of scene.performers) {
+      const w = Math.min(rw, Math.round(p.name.length * 15 + 60));
+      if (x + w > rx + rw && x > rx) {
+        if (rows === 1) break;
+        rows++;
+        x = rx;
+        y += ch + 10;
+      }
+      out.push({ kind: "chip", rect: r(x, y, w, ch), label: p.name, action: { type: "showPerformer", performer: { id: p.id, name: p.name } }, active: false });
+      x += w + 12;
+    }
+    y += ch + 18;
+  }
   line(scene.tags.length ? scene.tags.map((t) => `#${t.name}`).join("  ") : "", 28, 3, "muted");
   line(scene.playCount ? `Played ${scene.playCount}×` : "", 28, 1, "muted");
   if (y < 640) line(scene.details, 28, Math.max(1, Math.floor((660 - y) / Math.ceil(28 * 1.3))), "muted");
@@ -285,9 +372,9 @@ export const KEY_ENTER = "enter";
 
 function search(s: UiState): Widget[] {
   const out: Widget[] = [
-    { kind: "text", rect: r(X0, 28, 800, 64), text: "Search", size: 46, bold: true },
+    { kind: "text", rect: r(X0, 28, 800, 64), text: s.browse === "performers" ? "Search performers" : "Search", size: 46, bold: true },
     { kind: "button", rect: r(X1 - 260, 32, 260, 72), label: "◀ Back", action: { type: "back" } },
-    { kind: "field", rect: r(X0, 130, CW, 100), text: s.draftQ, placeholder: "Title, file name, details…" },
+    { kind: "field", rect: r(X0, 130, CW, 100), text: s.draftQ, placeholder: s.browse === "performers" ? "Name or alias…" : "Title, file name, details…" },
   ];
   const gap = 14;
   const w = (CW - 9 * gap) / 10;

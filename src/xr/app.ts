@@ -53,6 +53,7 @@ import { elementId } from "./player.ts";
 import { hudPlaces, hudPx, sideHudPlaces } from "../play/focus.ts";
 import { shelfLabel, type ListPage, type Loadable } from "../vrui/layout.ts";
 import { pageStep, zoomAxis, type StickState } from "./stick.ts";
+import { yawOf, type HeadPose } from "../play/spatialAudio.ts";
 
 /** the thumbstick zoom's speed at full tilt */
 const ZOOM_M_PER_SEC = 2.5;
@@ -749,6 +750,8 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
       ctrl.addEventListener(type, () => logEvent(i, p, type, targetText(hitFor(p))));
     }
     ctrl.addEventListener("select", () => {
+      // a select is a user gesture: wakes an audio context the browser held back
+      if (o.audio && o.audio.state === "suspended") void o.audio.resume().catch(() => undefined);
       // fresh hit: a transient pointer may not have had a frame of hover yet
       const hit = hitFor(p);
       // a HUD's select is the HUD's (focus mode, or beside the console in library playback): it never reaches the console
@@ -827,6 +830,22 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
       if (++errors >= 3) fail(`VR stopped after an error: ${err instanceof Error ? err.message : String(err)}`);
     }
   };
+  // the head in the rig's frame (unscaled m; yaw + = turned right), for spatial sound
+  const headPos = new THREE.Vector3();
+  const headDir = new THREE.Vector3();
+  const headQ = new THREE.Quaternion();
+  const rigQ = new THREE.Quaternion();
+  const headInRig = (pose: XRViewerPose): HeadPose => {
+    const { position: p, orientation: q } = pose.transform;
+    eyes.updateMatrixWorld(true);
+    headPos.set(p.x, p.y, p.z);
+    eyes.worldToLocal(headPos);
+    headQ.set(q.x, q.y, q.z, q.w);
+    eyes.getWorldQuaternion(rigQ).invert();
+    headDir.set(0, 0, -1).applyQuaternion(headQ).applyQuaternion(rigQ);
+    return { x: headPos.x, z: headPos.z, yaw: yawOf(headDir.x, headDir.z) };
+  };
+
   const frameStep = (t: number, frame?: XRFrame) => {
     if (!frame) return;
     // this frame's seconds, for the thumbstick zoom (capped: a stalled frame does not jump)
@@ -930,6 +949,10 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
     if (player) {
       player.group.position.z = player.zoomM() * arScale();
       player.frame();
+      if (o.audio?.state === "running") {
+        player.routeSound(o.audio);
+        if (lastPose) player.updateSound(headInRig(lastPose), arScale());
+      }
       if (playerChanged || Math.floor(player.video.currentTime || 0) !== ui.state.player?.timeSec) {
         playerChanged = false;
         ui.updatePlayer(playerView(player));
@@ -961,7 +984,7 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
   const teardown = () => {
     watchdog.cancel();
     offFocus();
-    void stopPlayer();
+    void stopPlayer().finally(() => void o.audio?.close().catch(() => undefined));
     stopFocusScreen();
     mediaLayer?.hide();
     session.removeEventListener("inputsourceschange", onInputs);

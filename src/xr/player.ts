@@ -37,6 +37,7 @@ import {
 import { frameRect } from "../play/focus.ts";
 import { pickTranscode } from "../play/transcode.ts";
 import { SceneViewWriter, VIEW_FIELD, type SceneView } from "../play/sceneView.ts";
+import { ORIGINAL, SpatialSound, channelGains, type HeadPose } from "../play/spatialAudio.ts";
 import { DEFAULT_CHROMA, KEY_FRAGMENT, KEY_VERTEX, activeKey, chromaFromBar, guessKey, hexRgb, nextKeyColor, nextKeyMode, type ChromaSettings, type KeyMode } from "../play/keying.ts";
 import type { Rect } from "../contract.ts";
 import { ProgressTracker, type PlayerPrefs, type PlaybackSample } from "../play/progress.ts";
@@ -176,6 +177,9 @@ export class ScenePlayer {
   private fovGuess = 190;
   /** m towards the viewer (thumbstick), kept with the scene */
   private zoom = 0;
+  /** the sound through Web Audio, once the app's audio context runs (see routeSound) */
+  private sound: SpatialSound | null = null;
+  private soundFailed = false;
   private keyGuess: KeyMode = "none";
   private tuning = false;
   private keyMaterial: THREE.ShaderMaterial | null = null;
@@ -408,6 +412,42 @@ export class ScenePlayer {
     if (Math.round(this.zoom * 10) !== before) this.o.onChange();
   }
 
+  /** spatial sound (stays with the scene) unless the scene says original */
+  spatial(): boolean {
+    return this.sceneView.spatialAudio !== false;
+  }
+
+  /**
+   * Routes the video's sound through Web Audio (once; the app calls it while
+   * its context runs). If that fails the element keeps playing as before.
+   */
+  routeSound(ctx: AudioContext): void {
+    // a scene set to original sound is never routed: should Web Audio fail on
+    // some headset, that setting gives the element's own sound back
+    if (this.sound || this.soundFailed || this.stopped || !this.spatial()) return;
+    try {
+      this.sound = new SpatialSound(ctx, this.video);
+      this.o.onChange();
+    } catch (err) {
+      this.soundFailed = true;
+      this.log("[webxr] spatial sound unavailable", err);
+    }
+  }
+
+  /** every frame: the head in the rig's frame (m, unscaled); k: the AR scale */
+  updateSound(head: HeadPose, k: number): void {
+    if (!this.sound) return;
+    if (!this.spatial()) return this.sound.set(ORIGINAL);
+    const flat =
+      shapeOf(this.projection) === "flat"
+        ? (() => {
+            const spec = this.screenLocal();
+            return { z: spec.centre.z * k, widthM: spec.widthM * k, refDist: FLAT.dist * k };
+          })()
+        : null;
+    this.sound.set(channelGains(head, flat));
+  }
+
   /** a fisheye's lens: the scene's choice, else what its names say */
   fov(): number {
     return this.sceneView.fov ?? this.fovGuess;
@@ -460,6 +500,7 @@ export class ScenePlayer {
       auto: this.auto,
       fov: this.fov(),
       zoom: this.zoom,
+      sound: this.sound ? (this.spatial() ? "spatial" : "original") : null,
       key: this.keyMode(),
       chroma: this.chroma(),
       tuning: this.tuning,
@@ -564,6 +605,10 @@ export class ScenePlayer {
         this.o.onChange();
         return;
       }
+      case "sound":
+        this.storeView({ spatialAudio: this.spatial() ? false : undefined });
+        this.o.onChange();
+        return;
       case "hideConsole":
       case "passthrough":
         // the app's: it knows the room's passthrough
@@ -607,6 +652,7 @@ export class ScenePlayer {
     this.texture.dispose();
     this.material.dispose();
     this.keyMaterial?.dispose();
+    this.sound?.dispose();
     await Promise.all([saved, viewSaved]);
   }
 }

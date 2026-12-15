@@ -111,6 +111,7 @@ hidden then). The console shows the controls:
 | **Passthrough** | (AR-capable sessions only) this scene in your room or in the hall; kept with the scene like View, so it plays that way next time. Until changed, a scene follows the room's switch |
 | **Cut-out** | Off, **Alpha mask** or **Chroma key**: the background of a passthrough video is cut out, so the performers stand in the hall (VR) or in your room (passthrough on). Kept with the scene. Fisheye files with `_alpha` in the name (or an `alpha` tag) are guessed as alpha masks and play with passthrough on until you choose otherwise |
 | **Tune key** | (chroma key) the screen's color (green, deep green, blue) and sliders for similarity, smoothness and spill, in place of the markers; kept with the scene |
+| **Sound: Spatial / Original** | Spatial (the default): the sound stays with the scene. Turn away from a 180° scene and it comes from where the scene is, from behind when you face away; a flat screen's sound comes from the screen and gets quieter as you walk away from it. Original: the sound as recorded, turning with your head. Kept with the scene (only Original is stored) |
 | **Zoom … · reset** | shows while the picture is zoomed (thumbstick up / down): back to its usual distance. A flat screen comes from 3.4 m to as close as 0.8 m or goes back to 9.4 m; a 180° / fisheye / 360° sphere's centre moves, so straight ahead comes from 12 m to as close as 3 m (or 18 m), and what is ahead grows. Kept with the scene |
 | **Hide console** | or grip (squeeze); any click or grip brings it back (a click on another plugin's HUD stays that HUD's) |
 
@@ -218,6 +219,21 @@ Decisions, and why:
   seeking in a transcode may not work. No XR media layers (`layers` is not
   requested): a plain texture is simpler and works with the console's
   pointer rays.
+- **Spatial sound** (`src/play/spatialAudio.ts`). The video element's sound
+  goes through Web Audio: split into its two channels, each panned to your
+  ears by its direction from where you face, merged back. A sphere's
+  channels sit at its front 30° left and right of the centre (directions
+  only: leaning in or zooming does not change them); a flat screen's at its
+  edges, seen from where your head is, quieter beyond its usual distance.
+  Facing the front gives back the untouched stereo track; behind you a
+  channel drops to half. Plain equal-power panning, no HRTF: much VR audio
+  is binaural and already carries its own "ahead" cues, a second filter
+  would colour it. The audio context is made in the Enter VR click (the
+  browser's rule for sound) and woken by a controller's select if held
+  back; until it runs, and for a scene set to Original from the start, the
+  element plays its sound itself. An element routed once stays routed (Web
+  Audio's rule), so Original during playback is the same graph set to pass
+  the channels straight through.
 - **Passthrough videos.** VR studios deliver them two ways, and neither
   has a real alpha channel (an ordinary opaque MP4):
   - *alpha packed* (DeoVR, HereSphere, SLR; `_alpha` in the name, fisheye
@@ -493,6 +509,8 @@ rendering the room and console with an ordinary camera). Not yet confirmed on th
 
 - that the session starts with the requested optional features, and which
   of them the Pico grants (the readout will tell),
+- spatial sound: that the Pico browser keeps the audio context running in the
+  session, and how binaural recordings sound panned (Original is the way out),
 - controller rays, hand-tracking pinch as `select`, squeeze, thumbstick axes
   at `axes[2]/[3]` (xr-standard mapping), haptic pulses on hover,
 - alpha-packed and chroma-keyed passthrough against real studio files on

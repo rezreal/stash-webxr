@@ -22,6 +22,11 @@ export interface StartOptions {
   settings: WebXRSettings;
   control: StashXRControl;
   source: SceneSource;
+  /**
+   * for the scenes' sound (spatial sound), made in the Enter VR click so the
+   * browser lets it play; the app closes it at the end. Absent: element sound.
+   */
+  audio?: AudioContext | null;
   /** the pre-session readout, appended to VR's XR info view */
   probeRows: CapabilityRow[];
   /** facts about the running session, whenever they change (for the readout) */

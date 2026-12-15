@@ -61,6 +61,8 @@ export async function enterVR(settings: WebXRSettings, probeRows: CapabilityRow[
   clearOverlays();
   let session: XRSession | undefined;
   let cleanupExits: (() => void) | undefined;
+  // still inside the click: an audio context made now may play (spatial sound)
+  const audio = focusOnly ? null : newAudioContext();
   try {
     const look = mode === "immersive-ar" ? "passthrough" : "hall";
     if (mode === "immersive-vr" && arCapable && !focusOnly) {
@@ -91,6 +93,7 @@ export async function enterVR(settings: WebXRSettings, probeRows: CapabilityRow[
       settings,
       control,
       source: stashSceneSource(),
+      audio,
       probeRows,
       onFacts: (f) => saveFacts(globalThis.localStorage, f),
       onFail: (message) => showNotice(message),
@@ -101,6 +104,7 @@ export async function enterVR(settings: WebXRSettings, probeRows: CapabilityRow[
       changed();
     });
   } catch (err) {
+    void audio?.close().catch(() => undefined);
     cleanupExits?.();
     if (session) await session.end().catch(() => undefined);
     throw err;
@@ -128,4 +132,15 @@ export async function enterForContract(mode: "vr" | "ar"): Promise<boolean> {
 
 export function supportsForContract(): Promise<{ vr: boolean; ar: boolean }> {
   return supportedModes({ isSecureContext: window.isSecureContext, xr: navigator.xr, scope: {} });
+}
+
+function newAudioContext(): AudioContext | null {
+  try {
+    const ctx = new AudioContext();
+    void ctx.resume().catch(() => undefined);
+    return ctx;
+  } catch (err) {
+    console.warn("[webxr] no audio context: scenes play their sound as recorded", err);
+    return null;
+  }
 }

@@ -31,6 +31,8 @@ export type PlayerCmd =
   | { cmd: "lens" }
   /** back to the picture's usual distance */
   | { cmd: "resetZoom" }
+  /** spatial sound (stays with the scene) or as recorded */
+  | { cmd: "sound" }
   /** what is cut out in passthrough: off / alpha mask / chroma key */
   | { cmd: "key" }
   /** the chroma key's settings panel, in place of the markers */

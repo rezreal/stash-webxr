@@ -27,6 +27,8 @@ export interface PlayerView {
   auto: boolean;
   /** brought closer (m, positive) or pushed away with the thumbstick */
   zoom?: number;
+  /** the sound: stays with the scene or as recorded; null: not routed (no Web Audio) */
+  sound?: "spatial" | "original" | null;
   /** a fisheye's lens, degrees (shown with fisheye projections) */
   fov?: number;
   /** what is cut out: the hall or your room shows around the performers */
@@ -90,8 +92,10 @@ export function playerLayout(p: PlayerView): Widget[] {
       out.push({ kind: "button", rect: r(PAD, 32 + 5 * (h + 14), SIDE_W, h), label: "Tune key", action: { type: "player", cmd: { cmd: "tuneKey" } }, active: !!p.tuning });
   }
   const z = Math.round((p.zoom ?? 0) * 10) / 10;
+  if (p.sound)
+    out.push({ kind: "button", rect: r(PAD, 32 + 6 * (h + 14), SIDE_W, h), label: p.sound === "spatial" ? "Sound: Spatial" : "Sound: Original", action: { type: "player", cmd: { cmd: "sound" } }, active: p.sound === "spatial" });
   if (z !== 0)
-    out.push({ kind: "button", rect: r(PAD, 32 + 6 * (h + 14), SIDE_W, h), label: `Zoom ${z > 0 ? "+" : ""}${z.toFixed(1)} m · reset`, action: { type: "player", cmd: { cmd: "resetZoom" } } });
+    out.push({ kind: "button", rect: r(PAD, 32 + 7 * (h + 14), SIDE_W, h), label: `Zoom ${z > 0 ? "+" : ""}${z.toFixed(1)} m · reset`, action: { type: "player", cmd: { cmd: "resetZoom" } } });
   if (isFisheye(p.projection))
     out.push({ kind: "button", rect: r(PAD, 32 + 3 * (h + 14), SIDE_W, h), label: `Lens: ${Math.round(p.fov ?? 190)}°`, action: { type: "player", cmd: { cmd: "lens" } } });
   out.push({ kind: "button", rect: r(PAD, CANVAS_H - 32 - 2 * h - 14, SIDE_W, h), label: "Re-centre", action: { type: "recenter" } });

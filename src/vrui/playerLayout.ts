@@ -2,7 +2,7 @@
 // bar with the scene's markers on it, play / pause and ±10 s, volume, the
 // projection (View) toggle, and the markers as buttons. Same sidebar frame
 // as the library views, its own buttons. Pure, like layout.ts.
-import { PROJECTION_LABELS, type Projection } from "../play/projection.ts";
+import { PROJECTION_LABELS, isFisheye, type Projection } from "../play/projection.ts";
 import { formatDuration, type Marker } from "../stash/scenes.ts";
 import { CANVAS_H, type Rect, type Widget } from "./widgets.ts";
 
@@ -24,6 +24,8 @@ export interface PlayerView {
   projection: Projection;
   /** projection is the guess (no per-scene override) */
   auto: boolean;
+  /** a fisheye's lens, degrees (shown with fisheye projections) */
+  fov?: number;
   /** passthrough while this scene plays; null: the session cannot show it */
   passthrough?: boolean | null;
   /** the element's playback rate when it is not 1 (another plugin may slow the video down); shown next to the state */
@@ -56,6 +58,8 @@ export function playerLayout(p: PlayerView): Widget[] {
   out.push({ kind: "button", rect: r(PAD, 32 + h + 14, SIDE_W, h), label: "Hide console", action: { type: "player", cmd: { cmd: "hideConsole" } } });
   if (typeof p.passthrough === "boolean")
     out.push({ kind: "button", rect: r(PAD, 32 + 2 * (h + 14), SIDE_W, h), label: "Passthrough", action: { type: "player", cmd: { cmd: "passthrough" } }, active: p.passthrough });
+  if (isFisheye(p.projection))
+    out.push({ kind: "button", rect: r(PAD, 32 + 3 * (h + 14), SIDE_W, h), label: `Lens: ${Math.round(p.fov ?? 190)}°`, action: { type: "player", cmd: { cmd: "lens" } } });
   out.push({ kind: "button", rect: r(PAD, CANVAS_H - 32 - 2 * h - 14, SIDE_W, h), label: "Re-centre", action: { type: "recenter" } });
   out.push({ kind: "button", rect: r(PAD, CANVAS_H - 32 - h, SIDE_W, h), label: "Exit VR", action: { type: "exit" } });
 

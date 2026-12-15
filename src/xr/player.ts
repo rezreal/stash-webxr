@@ -20,7 +20,11 @@ import {
   flatSize,
   guessProjection,
   clearOverride,
+  fisheyeMesh,
+  guessFov,
+  isFisheye,
   loadOverride,
+  nextFov,
   nextProjection,
   screenSpec,
   shapeOf,
@@ -107,7 +111,7 @@ export function clearProjection(group: THREE.Group, material: THREE.Material): v
  * frame: a flat screen or a sphere, one per eye for stereo (eye layers 1 / 2).
  * Returns the flat screen's invisible raycast stand-in, null on spheres.
  */
-export function buildProjection(group: THREE.Group, material: THREE.Material, p: Projection, w: number, h: number): THREE.Mesh | null {
+export function buildProjection(group: THREE.Group, material: THREE.Material, p: Projection, w: number, h: number, fov = 190): THREE.Mesh | null {
   clearProjection(group, material);
   const stereo = stereoOf(p) !== "mono";
   const shape = shapeOf(p);
@@ -117,6 +121,14 @@ export function buildProjection(group: THREE.Group, material: THREE.Material, p:
       const { widthM, heightM } = flatSize(eye.width / eye.height);
       const g = new THREE.PlaneGeometry(widthM, heightM);
       g.translate(0, FLAT.lift, -FLAT.dist);
+      return g;
+    }
+    if (isFisheye(p)) {
+      const m = fisheyeMesh(fov, SPHERE_R);
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.BufferAttribute(m.positions, 3));
+      g.setAttribute("uv", new THREE.BufferAttribute(m.uvs, 2));
+      g.setIndex(new THREE.BufferAttribute(m.indices, 1));
       return g;
     }
     // seen from inside (x mirrored); u runs left to right across the front, u = 0.5 straight ahead (-Z)
@@ -159,6 +171,7 @@ export class ScenePlayer {
   private volume: number;
   private builtFor = "";
   private auto: boolean;
+  private fovGuess = 190;
   /** the scene's stored view, as changed in this session */
   private sceneView: SceneView;
   private readonly writer: SceneViewWriter;
@@ -178,6 +191,7 @@ export class ScenePlayer {
       clearOverride(o.storage, s.id);
     }
     this.projection = this.sceneView.projection ?? this.guess;
+    this.fovGuess = guessFov({ names: [...s.fileNames, s.title], tags: s.tags.map((t) => t.name) });
     this.auto = !this.sceneView.projection;
     this.tracker = new ProgressTracker(s.id, o.source, o.prefs, this.log);
     this.volume = readVolume(o.storage);
@@ -299,10 +313,10 @@ export class ScenePlayer {
     const v = this.video;
     const w = v.videoWidth || this.scene.width || 1920;
     const h = v.videoHeight || this.scene.height || 1080;
-    const key = `${this.projection}:${w}x${h}`;
+    const key = `${this.projection}:${w}x${h}:${this.fov()}`;
     if (key === this.builtFor) return;
     this.builtFor = key;
-    this.hitProxy = buildProjection(this.group, this.material, this.projection, w, h);
+    this.hitProxy = buildProjection(this.group, this.material, this.projection, w, h, this.fov());
     if (this.punch) setPictureMaterial(this.group, PUNCH_MATERIAL);
   }
 
@@ -318,6 +332,11 @@ export class ScenePlayer {
 
   currentProjection(): Projection {
     return this.projection;
+  }
+
+  /** a fisheye's lens: the scene's choice, else what its names say */
+  fov(): number {
+    return this.sceneView.fov ?? this.fovGuess;
   }
 
   /** passthrough while this scene plays, as kept with the scene; null: as the room is */
@@ -359,6 +378,7 @@ export class ScenePlayer {
       soundBlocked: this.soundBlocked,
       projection: this.projection,
       auto: this.auto,
+      fov: this.fov(),
       ...(Math.abs((v.playbackRate || 1) - 1) > 0.001 ? { rate: v.playbackRate } : {}),
     };
   }
@@ -419,6 +439,13 @@ export class ScenePlayer {
         // the guess itself is not stored, so a better guess later still wins
         this.storeView({ projection: this.projection === this.guess ? undefined : this.projection });
         this.auto = this.projection === this.guess;
+        this.build();
+        this.o.onChange();
+        return;
+      }
+      case "lens": {
+        const fov = nextFov(this.fov());
+        this.storeView({ fov: fov === this.fovGuess ? undefined : fov });
         this.build();
         this.o.onChange();
         return;

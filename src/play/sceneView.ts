@@ -10,6 +10,8 @@ export const VIEW_FIELD = "webxr_view";
 
 export interface SceneView {
   projection?: Projection;
+  /** a fisheye lens's field of view, degrees (the Lens button) */
+  fov?: number;
   /** played with passthrough (AR) or without; absent: as the room is */
   passthrough?: boolean;
 }
@@ -30,6 +32,7 @@ export function readSceneView(customFields: Readonly<Record<string, unknown>> | 
   const v: SceneView = {};
   if (typeof r.projection === "string" && (PROJECTIONS as string[]).includes(r.projection)) v.projection = r.projection as Projection;
   if (typeof r.passthrough === "boolean") v.passthrough = r.passthrough;
+  if (typeof r.fov === "number" && Number.isFinite(r.fov) && r.fov >= 90 && r.fov <= 360) v.fov = r.fov;
   return Object.keys(v).length ? v : null;
 }
 
@@ -38,6 +41,7 @@ export function writeSceneView(v: SceneView): string | null {
   const out: SceneView = {};
   if (v.projection) out.projection = v.projection;
   if (typeof v.passthrough === "boolean") out.passthrough = v.passthrough;
+  if (typeof v.fov === "number") out.fov = v.fov;
   return Object.keys(out).length ? JSON.stringify(out) : null;
 }
 

@@ -27,6 +27,8 @@ export type PlayerCmd =
   | { cmd: "volumeBar" }
   | { cmd: "mute" }
   | { cmd: "projection" }
+  /** a fisheye's lens: 180 / 190 / 200 / 220° */
+  | { cmd: "lens" }
   /** this scene with or without passthrough (kept with the scene) */
   | { cmd: "passthrough" }
   | { cmd: "hideConsole" };

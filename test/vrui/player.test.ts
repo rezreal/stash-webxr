@@ -47,13 +47,21 @@ describe("player console layout", () => {
     assert.equal((btn(false) as { active?: boolean }).active, false);
   });
 
+  it("a Lens button only for fisheye, showing the lens", () => {
+    const lens = (p: Partial<PlayerView>) => playerLayout(view(p)).find((w) => w.kind === "button" && w.label.startsWith("Lens"));
+    assert.equal(lens({ projection: "180-sbs" }), undefined);
+    const b = lens({ projection: "fisheye-sbs", fov: 200 })!;
+    assert.equal((b as { label: string }).label, "Lens: 200°");
+    assert.deepEqual((b as { action: Action }).action, { type: "player", cmd: { cmd: "lens" } });
+  });
+
   it("has every control, on the canvas, none overlapping", () => {
-    const ws = playerLayout(view({ markers, passthrough: false }));
+    const ws = playerLayout(view({ markers, passthrough: false, projection: "fisheye-sbs", fov: 190 }));
     for (const w of ws) assert.ok(inside(w.rect), `${w.kind} ${JSON.stringify(w.rect)} off the canvas`);
     const a = acts(ws);
     for (let i = 0; i < a.length; i++) for (let j = i + 1; j < a.length; j++) assert.ok(!overlap(a[i]!.rect, a[j]!.rect), `${JSON.stringify(a[i]!.action)} overlaps ${JSON.stringify(a[j]!.action)}`);
     const kinds = new Set(cmds(ws).map((c) => c.cmd));
-    for (const k of ["toggle", "skip", "seekBar", "seek", "volumeBar", "mute", "projection", "hideConsole"] as const) assert.ok(kinds.has(k), `no ${k}`);
+    for (const k of ["toggle", "skip", "seekBar", "seek", "volumeBar", "mute", "projection", "hideConsole", "passthrough", "lens"] as const) assert.ok(kinds.has(k), `no ${k}`);
     assert.ok(a.some((w) => w.action.type === "stopPlayer"), "Back to the library");
     assert.ok(a.some((w) => w.action.type === "exit"));
     assert.deepEqual(cmds(ws).filter((c) => c.cmd === "skip").map((c) => (c as { delta: number }).delta), [-10, 10]);

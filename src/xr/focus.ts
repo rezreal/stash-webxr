@@ -14,7 +14,7 @@
 import * as THREE from "three";
 import type { FocusVideoOptions, Rect } from "../contract.ts";
 import { frameRect } from "../play/focus.ts";
-import { guessProjection, loadOverride, screenSpec, shapeOf, type Projection, type StorageLike } from "../play/projection.ts";
+import { guessFov, guessProjection, loadOverride, screenSpec, shapeOf, type Projection, type StorageLike } from "../play/projection.ts";
 import type { SceneDetail, SceneSource } from "../stash/scenes.ts";
 import { DIRECT_MIN_SEEK_MS, MIRROR_MIN_RESTART_MS, directMirrorStep, mirrorStep, pickTranscode, transcodeUrl } from "../play/transcode.ts";
 import { PUNCH_MATERIAL, buildProjection, clearProjection, setPictureMaterial } from "./player.ts";
@@ -218,11 +218,13 @@ export class FocusScreen {
     }
     const { w, h } = this.size();
     const p = this.pickProjection(w, h);
-    const key = `${p}:${w}x${h}`;
+    const d = this.detail;
+    const fov = d?.view?.fov ?? guessFov({ names: d ? [...d.fileNames, d.title] : [], tags: d ? d.tags.map((t) => t.name) : [] });
+    const key = `${p}:${w}x${h}:${fov}`;
     if (key !== this.builtFor) {
       this.builtFor = key;
       this.projection = p;
-      buildProjection(this.group, this.material, p, w, h);
+      buildProjection(this.group, this.material, p, w, h, fov);
       if (this.punch) setPictureMaterial(this.group, PUNCH_MATERIAL);
     }
     // a black screen until the element has a picture, so where it is (and that it is) shows

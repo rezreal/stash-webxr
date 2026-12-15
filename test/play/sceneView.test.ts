@@ -18,6 +18,8 @@ describe("a scene's VR view, kept in its custom fields", () => {
     assert.deepEqual(readSceneView({ [VIEW_FIELD]: '{"passthrough":false}' }), { passthrough: false });
     assert.equal(readSceneView({ [VIEW_FIELD]: '{"passthrough":"yes"}' }), null);
     assert.equal(writeSceneView({ passthrough: false }), '{"passthrough":false}');
+    assert.deepEqual(readSceneView({ [VIEW_FIELD]: '{"projection":"fisheye-sbs","fov":200}' }), { projection: "fisheye-sbs", fov: 200 });
+    assert.equal(readSceneView({ [VIEW_FIELD]: '{"fov":9000}' }), null);
   });
 
   it("writes JSON, or null (remove the field) when nothing is left", () => {

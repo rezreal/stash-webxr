@@ -105,7 +105,8 @@ hidden then). The console shows the controls:
 | seek bar | click where to go; the ticks are the scene's markers |
 | markers | the buttons under the controls jump there |
 | **Mute** / volume bar | the volume is kept for next time |
-| **View** | cycles Flat 2D, Flat 3D (SBS), 180° 3D (SBS), 180° 2D, 360° 2D, 360° 3D (top/bottom); "auto" marks the guess, any other choice is kept with the scene in stash (its `webxr_view` custom field), so every headset shows it that way |
+| **View** | cycles Flat 2D, Flat 3D (SBS), 180° 3D (SBS), Fisheye 3D (SBS), 180° 2D, 360° 2D, 360° 3D (top/bottom); "auto" marks the guess, any other choice is kept with the scene in stash (its `webxr_view` custom field), so every headset shows it that way |
+| **Lens** | (fisheye only) 180°, 190°, 200° or 220°: the fisheye lens's field of view. Guessed from the file name (`_FISHEYE` 180°, `_FISHEYE190` / `_RF52` 190°, `_MKX200` 200°, `_MKX220` / `_VRCA220` 220°, else 190°) and kept with the scene when changed |
 | **Passthrough** | (AR-capable sessions only) this scene in your room or in the hall; kept with the scene like View, so it plays that way next time. Until changed, a scene follows the room's switch |
 | **Hide console** | or grip (squeeze); any click or grip brings it back (a click on another plugin's HUD stays that HUD's) |
 
@@ -200,11 +201,14 @@ Decisions, and why:
   plays: Skilltree's head gaze follows the video screen through
   `window.stashXR`. Flat scenes get a screen 3.4 m ahead (3.2 m wide at
   most), lifted so the console does not cover its lower edge; 180° / 360°
-  scenes an inside-out sphere of 12 m radius around your eyes. Stereo uses
+  scenes an inside-out sphere of 12 m radius around your eyes; fisheye
+  scenes a cap of that sphere as wide as the lens (up to 110° from straight
+  ahead for 220°), each vertex sampling where an equidistant lens put that
+  direction in the eye's circle. Stereo uses
   three.js's per-eye layers (left eye layer 1, right eye layer 2), each eye
   sampling its half of the frame (SBS: left | right, top/bottom: left on
-  top). The guess: a file name or tag saying 180 / 360 / fisheye / LR / TB /
-  mono decides; otherwise a 2:1 frame is 180° SBS, 3:1 and wider flat SBS,
+  top). The guess: a file name or tag saying fisheye (or MKX200, RF52 ...)
+  / 180 / 360 / LR / TB / mono decides; otherwise a 2:1 frame is 180° SBS, 3:1 and wider flat SBS,
   and a VR tag on a square frame 360° top/bottom. If the direct stream will
   not play (a codec the headset lacks), stash's MP4 transcode is tried once;
   seeking in a transcode may not work. No XR media layers (`layers` is not
@@ -466,6 +470,10 @@ rendering the room and console with an ordinary camera). Not yet confirmed on th
   of them the Pico grants (the readout will tell),
 - controller rays, hand-tracking pinch as `select`, squeeze, thumbstick axes
   at `axes[2]/[3]` (xr-standard mapping), haptic pulses on hover,
+- fisheye scenes against real files: the equidistant lens model (what
+  ffmpeg's v360 and the open-source players assume; DeoVR and HereSphere
+  correct MKX200 further, with a curve nobody publishes). The media-layer
+  fallback shows fisheye as plain 180° equirect,
 - the in-VR player: stash's direct stream on a video texture in the Pico
   browser (codecs, 8K frames, frame rate), sound started from an XR select,
   the per-eye layers for SBS / top-bottom, and the projection guesses

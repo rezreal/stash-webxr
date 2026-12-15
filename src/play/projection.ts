@@ -7,15 +7,16 @@
 // Also the sizes the player builds from it and what window.stashXR.screen()
 // reports for it. Pure.
 
-export type Projection = "flat" | "flat-sbs" | "180-sbs" | "180-mono" | "360-mono" | "360-tb";
+export type Projection = "flat" | "flat-sbs" | "180-sbs" | "fisheye-sbs" | "180-mono" | "360-mono" | "360-tb";
 
 /** the View button's cycle */
-export const PROJECTIONS: Projection[] = ["flat", "flat-sbs", "180-sbs", "180-mono", "360-mono", "360-tb"];
+export const PROJECTIONS: Projection[] = ["flat", "flat-sbs", "180-sbs", "fisheye-sbs", "180-mono", "360-mono", "360-tb"];
 
 export const PROJECTION_LABELS: Record<Projection, string> = {
   flat: "Flat 2D",
   "flat-sbs": "Flat 3D (SBS)",
   "180-sbs": "180° 3D (SBS)",
+  "fisheye-sbs": "Fisheye 3D (SBS)",
   "180-mono": "180° 2D",
   "360-mono": "360° 2D",
   "360-tb": "360° 3D (top/bottom)",
@@ -24,9 +25,23 @@ export const PROJECTION_LABELS: Record<Projection, string> = {
 export type Shape = "flat" | "180" | "360";
 export type Stereo = "mono" | "sbs" | "tb";
 
+/** fisheye counts as 180: a half sphere ahead (a little more, by its lens) */
 export function shapeOf(p: Projection): Shape {
-  return p === "flat" || p === "flat-sbs" ? "flat" : p.startsWith("180") ? "180" : "360";
+  return p === "flat" || p === "flat-sbs" ? "flat" : p.startsWith("360") ? "360" : "180";
 }
+
+/**
+ * A fisheye frame: each eye's picture is a circle (inscribed in its half of
+ * the frame) covering the lens's field of view, equidistant: the angle from
+ * straight ahead grows evenly with the distance from the circle's centre.
+ * VR studios shoot 180° to 220° lenses; the file name usually says which.
+ */
+export function isFisheye(p: Projection): boolean {
+  return p === "fisheye-sbs";
+}
+
+/** the Lens button's cycle, degrees */
+export const FISHEYE_FOVS = [180, 190, 200, 220] as const;
 
 export function stereoOf(p: Projection): Stereo {
   return p.endsWith("-sbs") ? "sbs" : p.endsWith("-tb") ? "tb" : "mono";
@@ -43,8 +58,10 @@ export interface ProjectionHints {
 // tokens as VR files and tags spell them: "_180_", "180x180", "vr180",
 // "360°", "_LR", "3dh", "TB", "OU" ...
 const RX = {
+  // DeoVR / HereSphere / SLR names: _FISHEYE (180°), _FISHEYE190, _RF52 (190°), _MKX200, _MKX220, _VRCA220
+  fisheye: /\bfisheye(\d{3})?\b|\bmkx2\d0\b|\brf52\b|\bvrca2\d0\b/,
   is360: /(^|[^0-9])360(°|x180|$|[^0-9])|\bvr360\b/,
-  is180: /(^|[^0-9])(180|190|200)(°|x180|$|[^0-9])|\bvr180\b|\bfisheye\b|\bmkx2\d0\b/,
+  is180: /(^|[^0-9])(180|190|200)(°|x180|$|[^0-9])|\bvr180\b/,
   tb: /\b(tb|ou|3dv|top[ _-]?bottom|over[ _-]?under)\b/,
   sbs: /\b(sbs|lr|3dh|half[ _-]?sbs|side[ _-]?by[ _-]?side)\b/,
   mono: /\b(mono|2d)\b/,
@@ -63,6 +80,7 @@ export function guessProjection(h: ProjectionHints): Projection {
   const tb = RX.tb.test(text);
   const sbs = RX.sbs.test(text);
   const mono = RX.mono.test(text) && !sbs && !tb;
+  if (RX.fisheye.test(text)) return "fisheye-sbs";
   if (RX.is360.test(text)) return tb || (!sbs && !mono && aspect < 1.4) ? "360-tb" : "360-mono";
   if (RX.is180.test(text)) return mono ? "180-mono" : "180-sbs";
   const vr = RX.vr.test(text);
@@ -75,6 +93,66 @@ export function guessProjection(h: ProjectionHints): Projection {
     return mono ? "180-mono" : "180-sbs";
   }
   return "flat";
+}
+
+/** a fisheye lens's field of view from the names (degrees); 190 when they do not say */
+export function guessFov(h: Pick<ProjectionHints, "names" | "tags">): number {
+  const text = [...h.names, ...h.tags].map(norm).join(" | ");
+  const m = /\bfisheye(\d{3})\b|\b(?:mkx|vrca)(2\d0)\b/.exec(text);
+  const n = m ? Number(m[1] ?? m[2]) : NaN;
+  if (Number.isFinite(n) && n >= 150 && n <= 250) return n;
+  if (/\brf52\b/.test(text)) return 190;
+  if (/\bfisheye\b/.test(text)) return 180;
+  return 190;
+}
+
+/** the next lens in FISHEYE_FOVS, wrapping */
+export function nextFov(fov: number): number {
+  const i = FISHEYE_FOVS.findIndex((f) => f > fov + 0.5);
+  return FISHEYE_FOVS[i < 0 ? 0 : i]!;
+}
+
+/**
+ * The inside of a sphere cap around straight ahead (-Z), radius r, out to
+ * fov/2 from the centre, with each vertex's place in one eye's fisheye
+ * circle as its uv (0..1, v up). Faces point inwards. Pure arrays, so it is
+ * tested without three.js.
+ */
+export function fisheyeMesh(fovDeg: number, radius: number, rings = 48, segs = 96): { positions: Float32Array; uvs: Float32Array; indices: Uint32Array } {
+  const maxTheta = (Math.min(Math.max(fovDeg, 90), 360) * Math.PI) / 360;
+  const fov = (fovDeg * Math.PI) / 180;
+  const cols = segs + 1;
+  const positions = new Float32Array((rings + 1) * cols * 3);
+  const uvs = new Float32Array((rings + 1) * cols * 2);
+  for (let i = 0; i <= rings; i++) {
+    const theta = (maxTheta * i) / rings;
+    const rr = theta / fov; // 0.5 at the lens's edge
+    for (let j = 0; j <= segs; j++) {
+      const phi = (2 * Math.PI * j) / segs;
+      const k = i * cols + j;
+      // phi from +X (right) towards +Y (up); straight ahead is -Z
+      positions[k * 3] = radius * Math.sin(theta) * Math.cos(phi);
+      positions[k * 3 + 1] = radius * Math.sin(theta) * Math.sin(phi);
+      positions[k * 3 + 2] = -radius * Math.cos(theta);
+      uvs[k * 2] = 0.5 + rr * Math.cos(phi);
+      uvs[k * 2 + 1] = 0.5 + rr * Math.sin(phi);
+    }
+  }
+  const indices = new Uint32Array(rings * segs * 6);
+  let n = 0;
+  for (let i = 0; i < rings; i++)
+    for (let j = 0; j < segs; j++) {
+      const a = i * cols + j;
+      const b = a + cols;
+      // counter-clockwise seen from the centre (three.js's front faces)
+      indices[n++] = a;
+      indices[n++] = b;
+      indices[n++] = a + 1;
+      indices[n++] = b;
+      indices[n++] = b + 1;
+      indices[n++] = a + 1;
+    }
+  return { positions, uvs, indices };
 }
 
 export function nextProjection(p: Projection): Projection {

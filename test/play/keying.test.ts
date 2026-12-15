@@ -13,12 +13,11 @@ describe("passthrough cut-outs", () => {
     assert.equal(guessKey({ names: ["x.mp4"], tags: ["Alpha"] }, "fisheye-sbs"), "alpha");
   });
 
-  it("cuts only while passthrough shows, and alpha only on fisheye", () => {
-    assert.equal(activeKey("alpha", "fisheye-sbs", true), "alpha");
-    assert.equal(activeKey("alpha", "fisheye-sbs", false), "none");
-    assert.equal(activeKey("alpha", "180-sbs", true), "none");
-    assert.equal(activeKey("chroma", "flat", true), "chroma");
-    assert.equal(activeKey("chroma", "flat", false), "none");
+  it("cuts in the hall and in passthrough alike; alpha only on fisheye", () => {
+    assert.equal(activeKey("alpha", "fisheye-sbs"), "alpha");
+    assert.equal(activeKey("alpha", "180-sbs"), "none");
+    assert.equal(activeKey("chroma", "flat"), "chroma");
+    assert.equal(activeKey("none", "fisheye-sbs"), "none");
   });
 
   it("cycles modes and screen colors; sliders map onto their ranges", () => {

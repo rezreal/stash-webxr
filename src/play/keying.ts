@@ -12,8 +12,11 @@
 //   live, by its distance in CbCr (brightness does not matter), with a soft
 //   edge and spill suppression (the screen's color tinting the edges).
 //
-// The shader samples sRGB values like the tools that made the mattes. Pure
-// (shader sources are strings).
+// The cut-out applies wherever the scene plays: in passthrough the real room
+// shows through, in the hall the hall does (the player draws a cut-out video
+// over the hall's walls and floor, see xr/player.ts). The shader samples
+// sRGB values like the tools that made the mattes. Pure (shader sources are
+// strings).
 import { isFisheye, type Projection } from "./projection.ts";
 
 export type KeyMode = "none" | "alpha" | "chroma";
@@ -79,11 +82,9 @@ export function guessKey(h: { names: string[]; tags: string[] }, p: Projection):
   return /\balpha\b/.test(text) ? "alpha" : "none";
 }
 
-/** what the shader does now: nothing without passthrough; alpha masks exist only for fisheye */
-export function activeKey(mode: KeyMode, p: Projection, passthrough: boolean): KeyMode {
-  if (!passthrough) return "none";
-  if (mode === "alpha" && !isFisheye(p)) return "none";
-  return mode;
+/** what the shader does now: alpha masks exist only for fisheye */
+export function activeKey(mode: KeyMode, p: Projection): KeyMode {
+  return mode === "alpha" && !isFisheye(p) ? "none" : mode;
 }
 
 /** "#rrggbb" -> 0..1 sRGB */

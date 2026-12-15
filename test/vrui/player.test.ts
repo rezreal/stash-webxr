@@ -55,9 +55,9 @@ describe("player console layout", () => {
     assert.deepEqual((b as { action: Action }).action, { type: "player", cmd: { cmd: "lens" } });
   });
 
-  it("Cut-out where passthrough can show; Tune key swaps the markers for the chroma panel", () => {
+  it("Cut-out in VR and AR alike; Tune key swaps the markers for the chroma panel", () => {
     const labels = (p: Partial<PlayerView>) => playerLayout(view({ markers, ...p })).filter((w) => w.kind === "button").map((w) => (w as { label: string }).label);
-    assert.ok(!labels({ passthrough: null }).some((l) => l.startsWith("Cut-out")));
+    assert.ok(labels({ passthrough: null }).includes("Cut-out: Off"), "a VR-only session cuts out in the hall");
     assert.ok(labels({ passthrough: true, key: "alpha" }).includes("Cut-out: Alpha mask"));
     assert.ok(!labels({ passthrough: true, key: "alpha" }).includes("Tune key"));
     assert.ok(labels({ passthrough: true, key: "chroma" }).includes("Tune key"));

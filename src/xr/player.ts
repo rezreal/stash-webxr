@@ -174,8 +174,6 @@ export class ScenePlayer {
   private auto: boolean;
   private fovGuess = 190;
   private keyGuess: KeyMode = "none";
-  /** passthrough shows now (the app says): only then is anything cut out */
-  private seeThrough = false;
   private tuning = false;
   private keyMaterial: THREE.ShaderMaterial | null = null;
   /** the scene's stored view, as changed in this session */
@@ -323,26 +321,36 @@ export class ScenePlayer {
     return this.sceneView.chroma ?? DEFAULT_CHROMA;
   }
 
-  /** whether passthrough shows now (the app's stageRoom): cut-outs only apply then */
-  setSeeThrough(on: boolean): void {
-    if (on === this.seeThrough) return;
-    this.seeThrough = on;
-    this.applyMaterial();
-    this.o.onChange();
+  /** a cut-out is in use: the room (hall or passthrough) shows around the performers */
+  keyed(): boolean {
+    return !this.punch && activeKey(this.keyMode(), this.projection) !== "none";
   }
 
   /** the picture's material: the media layer's hole, the keying shader, or the plain video */
   private applyMaterial(): void {
     if (this.punch) return setPictureMaterial(this.group, PUNCH_MATERIAL);
-    const mode = activeKey(this.keyMode(), this.projection, this.seeThrough);
+    const mode = activeKey(this.keyMode(), this.projection);
     if (mode === "none") return setPictureMaterial(this.group, this.material);
     const c = this.chroma();
     this.keyMaterial ??= new THREE.ShaderMaterial({
       uniforms: { map: { value: this.texture }, mode: { value: 0 }, keyColor: { value: new THREE.Vector3() }, similarity: { value: 0 }, smoothness: { value: 0 }, spill: { value: 0 } },
       vertexShader: KEY_VERTEX,
       fragmentShader: KEY_FRAGMENT,
-      transparent: true,
+      // drawn in the opaque pass right after the hall (render order -2 / -1),
+      // over it whatever its depth: the 12 m sphere lies outside the 4.2 m
+      // hall, whose walls and floor would hide it. The console and the rest
+      // come later and test depth as usual. Blended by hand (three only
+      // blends NormalBlending in its transparent pass); the alpha channel
+      // stays right for passthrough.
+      transparent: false,
+      depthTest: false,
       depthWrite: false,
+      blending: THREE.CustomBlending,
+      blendEquation: THREE.AddEquation,
+      blendSrc: THREE.SrcAlphaFactor,
+      blendDst: THREE.OneMinusSrcAlphaFactor,
+      blendSrcAlpha: THREE.OneFactor,
+      blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
       toneMapped: false,
     });
     const u = this.keyMaterial.uniforms;
@@ -394,7 +402,7 @@ export class ScenePlayer {
    */
   passthrough(): boolean | null {
     if (this.sceneView.passthrough !== undefined) return this.sceneView.passthrough;
-    return activeKey(this.keyMode(), this.projection, true) === "alpha" ? true : null;
+    return activeKey(this.keyMode(), this.projection) === "alpha" ? true : null;
   }
 
   /** keeps this scene's passthrough choice with the scene */

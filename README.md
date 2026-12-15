@@ -108,7 +108,7 @@ hidden then). The console shows the controls:
 | **View** | cycles Flat 2D, Flat 3D (SBS), 180° 3D (SBS), Fisheye 3D (SBS), 180° 2D, 360° 2D, 360° 3D (top/bottom); "auto" marks the guess, any other choice is kept with the scene in stash (its `webxr_view` custom field), so every headset shows it that way |
 | **Lens** | (fisheye only) 180°, 190°, 200° or 220°: the fisheye lens's field of view. Guessed from the file name (`_FISHEYE` 180°, `_FISHEYE190` / `_RF52` 190°, `_MKX200` 200°, `_MKX220` / `_VRCA220` 220°, else 190°) and kept with the scene when changed |
 | **Passthrough** | (AR-capable sessions only) this scene in your room or in the hall; kept with the scene like View, so it plays that way next time. Until changed, a scene follows the room's switch |
-| **Cut-out** | (AR-capable sessions only) Off, **Alpha mask** or **Chroma key**: what of a passthrough video is cut out so your room shows through, while passthrough is on. Kept with the scene. Fisheye files with `_alpha` in the name (or an `alpha` tag) are guessed as alpha masks and play with passthrough on until you choose otherwise |
+| **Cut-out** | Off, **Alpha mask** or **Chroma key**: the background of a passthrough video is cut out, so the performers stand in the hall (VR) or in your room (passthrough on). Kept with the scene. Fisheye files with `_alpha` in the name (or an `alpha` tag) are guessed as alpha masks and play with passthrough on until you choose otherwise |
 | **Tune key** | (chroma key) the screen's color (green, deep green, blue) and sliders for similarity, smoothness and spill, in place of the markers; kept with the scene |
 | **Hide console** | or grip (squeeze); any click or grip brings it back (a click on another plugin's HUD stays that HUD's) |
 
@@ -230,8 +230,12 @@ Decisions, and why:
   - *chroma key* (green or blue screen): the key color is removed by its
     distance in CbCr, so brightness does not matter, with a soft edge and
     spill suppression (the screen's tint desaturated at the edges).
-  Either only cuts while passthrough shows; in the hall the video stays
-  whole. Not handled: SLR's newer two-layer masks (a second layer in blue)
+  Either cuts wherever the scene plays: with passthrough your room shows
+  around the performers, in VR the hall does. For that the cut-out video
+  is drawn right after the hall and over it, whatever the depth (the 12 m
+  sphere lies outside the 4.2 m hall, whose walls and floor would hide it),
+  with the hall dimmed less and its glows hidden; the console and
+  everything else still come after it. Not handled: SLR's newer two-layer masks (a second layer in blue)
   and their "AI passthrough", whose delivery is undocumented.
 - **Saving progress like stash's player.** Every 10 s of playing, and on
   pause and stop, `sceneSaveActivity` gets the resume time and the time

@@ -396,7 +396,11 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
     if ((obj as THREE.Light).isLight) lights.push({ light: obj as THREE.Light, intensity: (obj as THREE.Light).intensity });
   });
   /** the hall's meshes as they were; the lights stay on for the stand */
-  const hallMeshes = world.group.children.filter((c) => !(c as THREE.Light).isLight).map((c) => ({ obj: c, visible: c.visible }));
+  const hallMeshes = world.group.children
+    .filter((c) => !(c as THREE.Light).isLight)
+    .map((c) => ({ obj: c, visible: c.visible, glow: !!((c as THREE.Mesh).material as THREE.Material | undefined)?.transparent }));
+  // the hall first: a cut-out video (render order -1) is drawn over it
+  world.group.traverse((c) => (c.renderOrder = -2));
   const setConsole = (visible: boolean) => {
     panel.visible = visible && !inFocus();
     stand.visible = panel.visible;
@@ -408,16 +412,20 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
     const focus = inFocus();
     shelves.group.visible = !p && !focus;
     const pt = seeThrough();
-    for (const m of hallMeshes) m.obj.visible = m.visible && !pt && !focus && !(p && p.immersive());
-    for (const l of lights) l.light.intensity = l.intensity * (p ? 0.25 : 1);
-    world.dim(p ? 0.25 : 1);
+    // a cut-out scene around you stands in the hall: walls and floor stay, a
+    // little dimmed; the glows (drawn after it) go, so they do not shine through the performers
+    const keyed = !!p?.keyed();
+    const around = !!p?.immersive();
+    for (const m of hallMeshes) m.obj.visible = m.visible && !pt && !focus && !(around && !keyed) && !(around && keyed && m.glow);
+    const dimTo = p ? (keyed ? 0.6 : 0.25) : 1;
+    for (const l of lights) l.light.intensity = l.intensity * dimTo;
+    world.dim(dimTo);
     if (p || focus) shelves.setHovered(null);
     scene.background = pt ? null : focus ? voidBg : roomBg;
     const k = arScale();
     shelves.group.scale.setScalar(k);
     focusGroup.scale.setScalar(k);
     p?.group.scale.setScalar(k);
-    p?.setSeeThrough(pt);
     panel.visible = panel.visible && !focus;
     stand.visible = panel.visible;
   };
@@ -565,7 +573,8 @@ export async function startApp(o: StartOptions): Promise<RunningApp> {
       return;
     }
     player?.command(cmd, value);
-    if (cmd.cmd === "projection") stageRoom();
+    // the hall shows or hides with the projection and the cut-out
+    if (cmd.cmd === "projection" || cmd.cmd === "key") stageRoom();
     playerChanged = true;
   };
   let playerChanged = false;

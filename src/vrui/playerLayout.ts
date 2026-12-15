@@ -27,7 +27,7 @@ export interface PlayerView {
   auto: boolean;
   /** a fisheye's lens, degrees (shown with fisheye projections) */
   fov?: number;
-  /** what is cut out while passthrough shows (shown where passthrough can) */
+  /** what is cut out: the hall or your room shows around the performers */
   key?: KeyMode;
   chroma?: ChromaSettings;
   /** the chroma key's settings show in place of the markers */
@@ -63,7 +63,7 @@ const CHROMA_NAMES: Record<(typeof CHROMA_FIELDS)[number], string> = { similarit
 /** the chroma key's color and its three sliders, where the markers are */
 function chromaPanel(c: ChromaSettings | undefined): Widget[] {
   const out: Widget[] = [];
-  out.push({ kind: "text", rect: r(X0, 606, 700, 50), text: "Chroma key (passthrough on to see it)", size: 32, bold: true });
+  out.push({ kind: "text", rect: r(X0, 606, 700, 50), text: "Chroma key", size: 32, bold: true });
   out.push({ kind: "button", rect: r(X1 - 420, 596, 420, 70), label: `Screen: ${c ? keyColorLabel(c.color) : "Green"}`, action: { type: "player", cmd: { cmd: "keyColor" } } });
   CHROMA_FIELDS.forEach((f, i) => {
     const y = 700 + i * 120;
@@ -81,9 +81,9 @@ export function playerLayout(p: PlayerView): Widget[] {
   out.push({ kind: "button", rect: r(PAD, 32 + h + 14, SIDE_W, h), label: "Hide console", action: { type: "player", cmd: { cmd: "hideConsole" } } });
   if (typeof p.passthrough === "boolean")
     out.push({ kind: "button", rect: r(PAD, 32 + 2 * (h + 14), SIDE_W, h), label: "Passthrough", action: { type: "player", cmd: { cmd: "passthrough" } }, active: p.passthrough });
-  if (typeof p.passthrough === "boolean") {
+  {
     const key = p.key ?? "none";
-    out.push({ kind: "button", rect: r(PAD, 32 + 4 * (h + 14), SIDE_W, h), label: `Cut-out: ${KEY_LABELS[key]}`, action: { type: "player", cmd: { cmd: "key" } }, active: key !== "none" && p.passthrough });
+    out.push({ kind: "button", rect: r(PAD, 32 + 4 * (h + 14), SIDE_W, h), label: `Cut-out: ${KEY_LABELS[key]}`, action: { type: "player", cmd: { cmd: "key" } }, active: key !== "none" });
     if (key === "chroma")
       out.push({ kind: "button", rect: r(PAD, 32 + 5 * (h + 14), SIDE_W, h), label: "Tune key", action: { type: "player", cmd: { cmd: "tuneKey" } }, active: !!p.tuning });
   }
